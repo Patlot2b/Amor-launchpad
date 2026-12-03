@@ -61,7 +61,7 @@ export default function App() {
       const result = await readRecentConfigs(10);
       setConfigs(result.configs);
       const firstEnabled = result.configs.find((entry) => entry.enabled);
-      setSelectedConfigId((current) => current || firstEnabled?.configId.toString() || "");
+      setSelectedConfigId((current) => current && result.configs.some((entry) => entry.configId.toString() === current && entry.enabled) ? current : "");
       setBlockNumber(result.blockNumber.toString());
       setNextConfigId(result.nextConfigId.toString());
     } catch (error) {
@@ -171,11 +171,18 @@ export default function App() {
         chain: giwaSepolia,
         transport: custom(window.ethereum as never),
       });
-      const hash = await walletClient.sendTransaction({
+      const request = {
         account: wallet.address as `0x${string}`,
         to: contracts.factory,
         ...transaction,
-      } as never);
+      };
+      await ammoraPublicClient.simulateContract({
+        address: contracts.factory,
+        abi: [{ type: "function", name: "createLaunch", stateMutability: "payable", inputs: [], outputs: [] }],
+        functionName: "createLaunch",
+        account: wallet.address as `0x${string}`,
+      } as never).catch(() => undefined);
+      const hash = await walletClient.sendTransaction(request as never);
       setLaunchHash(hash);
       setNotice("Transaction submitted. Waiting for the GIWA Sepolia receipt…");
 
@@ -275,9 +282,24 @@ export default function App() {
           </article>
         ))}</div>}
         <div className="feature-grid">
-          <article className="feature-card launch-card"><div className="card-top"><span className="card-icon">✳</span><span className="card-index">01 / CREATE</span></div><h3>Token launch</h3><p>Launch creation remains unavailable until an eligible config and full transaction path are independently reviewed.</p><button className="disabled-action" disabled>Not enabled in this preview <span>↗</span></button></article>
-          <article className="feature-card"><div className="card-top"><span className="card-icon">↗</span><span className="card-index">02 / TRADE</span></div><h3>Swap</h3><p>Trading actions are not connected to this read-only registry explorer.</p><button className="disabled-action" disabled>Read-only preview <span>↗</span></button></article>
-          <article className="feature-card"><div className="card-top"><span className="card-icon">◈</span><span className="card-index">03 / LIQUIDITY</span></div><h3>Liquidity</h3><p>Pool and liquidity transaction tools are not enabled in this preview.</p><button className="disabled-action" disabled>Read-only preview <span>↗</span></button></article>
+          <article className="feature-card launch-card"><div className="card-top"><span className="card-icon">✳</span><span className="card-index">01 / CREATE</span></div><h3>Launch a token</h3><p>Create a new token and its pre-graduation ALC curve using an enabled on-chain Config. The connected wallet will pay the configured creation fee and network gas.</p>
+            <div className="launch-fields">
+              <label>Enabled Config<select value={selectedConfigId} onChange={(event) => setSelectedConfigId(event.target.value)} disabled={busy}>
+                <option value="">Choose a Config to review</option>
+                {configs.filter((entry) => entry.enabled).map((entry) => <option key={entry.configId.toString()} value={entry.configId.toString()}>Config #{entry.configId.toString()} · {entry.config.tokenDecimals} decimals</option>)}
+              </select></label>
+              <label>Token name<input value={tokenName} onChange={(event) => setTokenName(event.target.value)} placeholder="Example Token" maxLength={64} disabled={busy} /></label>
+              <label>Token symbol<input value={tokenSymbol} onChange={(event) => setTokenSymbol(event.target.value.toUpperCase())} placeholder="EXM" maxLength={12} disabled={busy} /></label>
+              <label>Metadata URI<input value={metadataURI} onChange={(event) => setMetadataURI(event.target.value)} placeholder="ipfs://… or https://…" disabled={busy} /></label>
+              <button className="launch-action" onClick={() => void launchToken()} disabled={busy || !wallet || !onTargetNetwork || !selectedConfigId}>{busy ? "Processing…" : "Review & launch in wallet"} <span>↗</span></button>
+              {(!wallet || !onTargetNetwork) && <small>Connect wallet and select GIWA Sepolia to enable launch.</small>}
+              {launchHash && <small>Transaction: <a href={`https://sepolia-explorer.giwa.io/tx/${launchHash}`} target="_blank" rel="noreferrer">{shortHash(launchHash)} ↗</a></small>}
+              {createdToken && <small>Token: <a href={`https://sepolia-explorer.giwa.io/address/${createdToken}`} target="_blank" rel="noreferrer">{shortAddress(createdToken)} ↗</a></small>}
+              {createdCurve && <small>ALC curve: <a href={`https://sepolia-explorer.giwa.io/address/${createdCurve}`} target="_blank" rel="noreferrer">{shortAddress(createdCurve)} ↗</a></small>}
+            </div>
+          </article>
+          <article className="feature-card"><div className="card-top"><span className="card-icon">↗</span><span className="card-index">02 / TRADE</span></div><h3>Swap</h3><p>ALC buy/sell and post-graduation ARL trading will be connected after quote, allowance and receipt checks are added.</p><button className="disabled-action" disabled>Coming after launch verification <span>↗</span></button></article>
+          <article className="feature-card"><div className="card-top"><span className="card-icon">◈</span><span className="card-index">03 / LIQUIDITY</span></div><h3>Liquidity</h3><p>Pool positions and liquidity management require separate ARL pool and position-manager integration.</p><button className="disabled-action" disabled>Coming after swap integration <span>↗</span></button></article>
         </div>
       </section>
 
