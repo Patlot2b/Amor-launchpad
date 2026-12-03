@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createWalletClient, custom, defineChain } from "viem";
+import { createWalletClient, custom, defineChain, formatEther } from "viem";
 import {
   buildCreateAmmoraV4Launch,
   getAmmoraV4ConfigAtBlock,
@@ -301,6 +301,7 @@ export default function App() {
                 <option value="">Choose a Config to review</option>
                 {configs.filter((entry) => entry.enabled).map((entry) => <option key={entry.configId.toString()} value={entry.configId.toString()}>Config #{entry.configId.toString()} · {entry.config.tokenDecimals} decimals</option>)}
               </select></label>
+              <small>Configured creation fee: {selectedConfigId && configs.find((entry) => entry.configId.toString() === selectedConfigId) ? `${formatEther(configs.find((entry) => entry.configId.toString() === selectedConfigId)!.config.poolCreationFee)} ETH` : "Select a Config to view its fee"}</small>
               <label>Token name<input value={tokenName} onChange={(event) => setTokenName(event.target.value)} placeholder="Example Token" maxLength={64} disabled={busy} /></label>
               <label>Token symbol<input value={tokenSymbol} onChange={(event) => setTokenSymbol(event.target.value.toUpperCase())} placeholder="EXM" maxLength={12} disabled={busy} /></label>
               <label>Metadata URI<input value={metadataURI} onChange={(event) => setMetadataURI(event.target.value)} placeholder="ipfs://… or https://…" disabled={busy} /></label>
