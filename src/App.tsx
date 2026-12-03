@@ -233,7 +233,7 @@ export default function App() {
       <section className="hero">
         <div className="eyebrow"><span className="eyebrow-line" /> TESTNET WORKSPACE</div>
         <h1>Ideas deserve<br /><em>a launch.</em></h1>
-        <p className="hero-copy">Explore Ammora launch configurations on GIWA Sepolia. Wallet connection is optional for this read-only preview.</p>
+        <p className="hero-copy">Explore Ammora launch configurations and create tokens on GIWA Sepolia. A connected wallet is required to submit a launch transaction.</p>
         <div className="hero-actions">
           <button className="primary-button" onClick={wallet ? switchNetwork : connectWallet}>
             {wallet ? (onTargetNetwork ? "Network connected" : "Switch to GIWA Sepolia") : "Connect wallet"} <span>↗</span>
@@ -249,7 +249,7 @@ export default function App() {
           <button className="wallet-button" onClick={() => void loadConfigs()} disabled={busy}>{busy ? "Reading…" : "Refresh data ↻"}</button>
         </div>
         <div className="status-panel">
-          <div><div className="eyebrow">READ-ONLY STATUS</div><h3>{configError ? "Could not load configurations" : configs.length ? "Connected to Ammora registry" : "Loading registry data"}</h3>
+          <div><div className="eyebrow">ON-CHAIN CONFIG STATUS</div><h3>{configError ? "Could not load configurations" : configs.length ? "Connected to Ammora registry" : "Loading registry data"}</h3>
             <p>{configError || (blockNumber ? `Snapshot block ${blockNumber} · Next Config ID ${nextConfigId} · Latest ${configs.length} entries` : "Reading the GIWA Sepolia registry at a fixed block.")}</p></div>
           <div className="status-meta"><span><i className={configError ? "" : "live-dot"} /> {configError ? "READ ERROR" : "READ ONLY"}</span><a href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">GIWA Explorer ↗</a></div>
         </div>
