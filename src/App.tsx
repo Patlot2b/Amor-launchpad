@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { createWalletClient, custom, formatEther } from "viem";
 import { defineChain } from "viem";
 
 const giwaSepolia = defineChain({
@@ -55,7 +54,7 @@ export default function App() {
       await window.ethereum.request({
         method: "wallet_addEthereumChain",
         params: [{
-          chainId: "0x1649e",
+          chainId: "0x164ce",
           chainName: "GIWA Sepolia",
           nativeCurrency: { name: "Sepolia Ether", symbol: "ETH", decimals: 18 },
           rpcUrls: ["https://sepolia-rpc.giwa.io"],
