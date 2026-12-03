@@ -142,7 +142,7 @@ export default function App() {
 
       <section className="workspace">
         <div className="section-heading">
-          <div><div className="eyebrow">AMMORA ON-CHAIN DATA</div><h2>Launch <em>configurations.</em></h2></div>
+          <div><div className="eyebrow">AMOR LAUNCHPAD · GIWA SEPOLIA</div><h2>Your launch <em>workspace.</em></h2></div>
           <button className="wallet-button" onClick={() => void loadConfigs()} disabled={busy}>{busy ? "Reading…" : "Refresh data ↻"}</button>
         </div>
         <div className="status-panel">
@@ -150,27 +150,6 @@ export default function App() {
             <p>{configError || (blockNumber ? `Snapshot block ${blockNumber} · Next Config ID ${nextConfigId} · Latest ${configs.length} entries` : "Reading the GIWA Sepolia registry at a fixed block.")}</p></div>
           <div className="status-meta"><span><i className={configError ? "" : "live-dot"} /> {configError ? "READ ERROR" : "READ ONLY"}</span><a href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">GIWA Explorer ↗</a></div>
         </div>
-        {configs.length > 0 && <div className="config-list">{configs.map((entry) => (
-          <article className="config-row" key={entry.configId.toString()}>
-            <div className="config-main">
-              <span className="config-id">CONFIG #{entry.configId.toString()}</span>
-              <strong>{entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
-              <span className="config-hash">{shortHash(entry.configHash)}</span>
-              <span className="config-review">BASE THRESHOLD CHECK: {BigInt(entry.config.migrationBaseThreshold) === 0n ? "ZERO — REVIEW STILL REQUIRED" : "NON-ZERO — DO NOT USE"}</span>
-            </div>
-            <div className="config-details">
-              <span>Owner <b>{shortAddress(entry.identity.owner)}</b></span>
-              <span>Fee recipient <b>{shortAddress(entry.identity.feeClaimer)}</b></span>
-              <span>Token decimals <b>{entry.config.tokenDecimals}</b></span>
-              <span>Base threshold <b>{displayAmount(entry.config.migrationBaseThreshold)}</b></span>
-              <span>Quote threshold <b>{displayAmount(entry.config.migrationQuoteThreshold)}</b></span>
-              <span>Total supply <b>{displayAmount(entry.config.totalSupply)}</b></span>
-              <span>Graduation mode <b>{entry.config.migrationMode === 0 ? "Concentrated" : String(entry.config.migrationMode)}</b></span>
-            </div>
-            <p className="config-caution">On-chain values only. This check does not qualify a Config for a new launch.</p>
-            <a href={`https://sepolia-explorer.giwa.io/address/${entry.identity.owner}`} target="_blank" rel="noreferrer">View owner ↗</a>
-          </article>
-        ))}</div>}
         <div className="feature-grid">
           <article className="feature-card launch-card"><div className="card-top"><span className="card-icon">✳</span><span className="card-index">01 / CREATE</span></div><h3>Token launch</h3><p>Launch creation remains unavailable until an eligible config and full transaction path are independently reviewed.</p><button className="disabled-action" disabled>Not enabled in this preview <span>↗</span></button></article>
           <article className="feature-card"><div className="card-top"><span className="card-icon">↗</span><span className="card-index">02 / TRADE</span></div><h3>Swap</h3><p>Trading actions are not connected to this read-only registry explorer.</p><button className="disabled-action" disabled>Read-only preview <span>↗</span></button></article>
