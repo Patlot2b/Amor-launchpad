@@ -1,4 +1,4 @@
-name: Build Amor Launchpad
+name: Build and verify Amor Launchpad
 
 on:
   push:
@@ -16,3 +16,40 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run build
+
+  ammora-readonly:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/checkout@v4
+        with:
+          repository: AmmoraLabs/ammora-examples
+          path: ammora-examples
+      - name: Install official Ammora read-only examples
+        working-directory: ammora-examples
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify GIWA Sepolia deployment and runtime pins
+        working-directory: ammora-examples
+        env:
+          AMMORA_CHAIN_ID: 91342
+          AMMORA_GIWA_GENERATION: auto-route
+          AMMORA_RPC_URL: https://sepolia-rpc.giwa.io
+          AMMORA_RPC_INTERVAL_MS: 600
+          AMMORA_SEND: 0
+          AMMORA_READ_RECEIPT: ""
+        run: npm run quickstart:verify
+      - name: Read current launchpad Configs (first 10)
+        working-directory: ammora-examples
+        env:
+          AMMORA_CHAIN_ID: 91342
+          AMMORA_GIWA_GENERATION: auto-route
+          AMMORA_RPC_URL: https://sepolia-rpc.giwa.io
+          AMMORA_RPC_INTERVAL_MS: 600
+          AMMORA_SEND: 0
+          AMMORA_READ_RECEIPT: ""
+        run: npm run quickstart:configs -- 10
