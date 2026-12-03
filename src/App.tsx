@@ -41,6 +41,15 @@ const shortAddress = (value: string) => `${value.slice(0, 6)}…${value.slice(-4
 const shortHash = (value: string) => `${value.slice(0, 10)}…${value.slice(-8)}`;
 const displayAmount = (value: bigint | number | string) => String(value);
 
+// Ammora's current GIWA Sepolia guide explicitly blocks this known unsafe
+// Config even if the registry still reports it as enabled.
+const BLOCKED_CONFIG_HASHES = new Set([
+  "0x6048908774397e0691bb0e19f72dabb790eb0d892d6081d3622b39e7f738e667",
+]);
+const isBlockedLaunchConfig = (entry: AmmoraConfigSnapshot) =>
+  entry.configId === 6n ||
+  BLOCKED_CONFIG_HASHES.has(entry.configHash.toLowerCase());
+
 export default function App() {
   const [wallet, setWallet] = useState<WalletState>(null);
   const [busy, setBusy] = useState(false);
@@ -127,7 +136,7 @@ export default function App() {
       return;
     }
     const selected = configs.find((entry) => entry.configId.toString() === selectedConfigId);
-    if (!selected || !selected.enabled || reviewedConfigHash.toLowerCase() !== selected.configHash.toLowerCase()) {
+    if (!selected || !selected.enabled || isBlockedLaunchConfig(selected) || reviewedConfigHash.toLowerCase() !== selected.configHash.toLowerCase()) {
       setNotice("Select an enabled Config and acknowledge its immutable Config hash and economic policy before launching.");
       return;
     }
@@ -172,6 +181,9 @@ export default function App() {
         snapshotBlock,
       );
       if (!config.enabled) throw new Error("The selected Config is no longer enabled.");
+      if (isBlockedLaunchConfig(config)) {
+        throw new Error("Ammora has explicitly blocked this Config for new launches due to unsafe graduation economics.");
+      }
       if (config.configHash.toLowerCase() !== reviewedConfigHash.toLowerCase()) {
         throw new Error("The Config changed since review. Refresh and review the new immutable Config hash.");
       }
@@ -284,7 +296,7 @@ export default function App() {
           <article className="config-row" key={entry.configId.toString()}>
             <div className="config-main">
               <span className="config-id">CONFIG #{entry.configId.toString()}</span>
-              <strong>{entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
+              <strong>{isBlockedLaunchConfig(entry) ? "Blocked by Ammora safety guidance" : entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
               <span className="config-hash">{shortHash(entry.configHash)}</span>
               <span className="config-review">LAUNCH READINESS: {entry.enabled && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase() ? "REVIEW ACKNOWLEDGED IN THIS SESSION" : "REVIEW REQUIRED"}</span>
             </div>
@@ -306,7 +318,7 @@ export default function App() {
             <div className="launch-fields">
               <label>Enabled Config<select value={selectedConfigId} onChange={(event) => setSelectedConfigId(event.target.value)} disabled={busy}>
                 <option value="">Choose a Config to review</option>
-                {configs.filter((entry) => entry.enabled).map((entry) => <option key={entry.configId.toString()} value={entry.configId.toString()}>Config #{entry.configId.toString()} · {entry.config.tokenDecimals} decimals</option>)}
+                {configs.filter((entry) => entry.enabled && !isBlockedLaunchConfig(entry)).map((entry) => <option key={entry.configId.toString()} value={entry.configId.toString()}>Config #{entry.configId.toString()} · {entry.config.tokenDecimals} decimals</option>)}
               </select></label>
               <small>Configured creation fee: {selectedConfigId && configs.find((entry) => entry.configId.toString() === selectedConfigId) ? formatEther(configs.find((entry) => entry.configId.toString() === selectedConfigId)!.config.poolCreationFee) + " ETH" : "Select an enabled Config."}</small>
               {selectedConfigId && (() => {
@@ -330,7 +342,7 @@ export default function App() {
               <label>Token name<input value={tokenName} onChange={(event) => setTokenName(event.target.value)} placeholder="Example Token" maxLength={64} disabled={busy} /></label>
               <label>Token symbol<input value={tokenSymbol} onChange={(event) => setTokenSymbol(event.target.value.toUpperCase())} placeholder="EXM" maxLength={12} disabled={busy} /></label>
               <label>Metadata URI<input value={metadataURI} onChange={(event) => setMetadataURI(event.target.value)} placeholder="ipfs://… or https://…" disabled={busy} /></label>
-              <button className="launch-action" onClick={() => void launchToken()} disabled={busy || !wallet || !onTargetNetwork || !selectedConfigId || !configs.some((entry) => entry.configId.toString() === selectedConfigId && entry.enabled && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase())}>{busy ? "Processing…" : "Review & launch in wallet"} <span>↗</span></button>
+              <button className="launch-action" onClick={() => void launchToken()} disabled={busy || !wallet || !onTargetNetwork || !selectedConfigId || !configs.some((entry) => entry.configId.toString() === selectedConfigId && entry.enabled && !isBlockedLaunchConfig(entry) && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase())}>{busy ? "Processing…" : "Review & launch in wallet"} <span>↗</span></button>
               {(!wallet || !onTargetNetwork) && <small>Connect wallet and select GIWA Sepolia to enable launch.</small>}
               {launchHash && <small>Transaction: <a href={`https://sepolia-explorer.giwa.io/tx/${launchHash}`} target="_blank" rel="noreferrer">{shortHash(launchHash)} ↗</a></small>}
               {createdToken && <small>Token: <a href={`https://sepolia-explorer.giwa.io/address/${createdToken}`} target="_blank" rel="noreferrer">{shortAddress(createdToken)} ↗</a></small>}
