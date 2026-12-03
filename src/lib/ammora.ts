@@ -3,6 +3,9 @@ import {
   getAmmoraV4ConfigAtBlock,
   getAmmoraV4NextConfigId,
   giwaSepoliaAutoRouteDeployment,
+  giwaSepoliaAutoRoute,
+  resolveAmmoraFinalizedHead,
+  verifyAmmoraV4CoreAtBlock,
 } from "@ammora-protocol/sdk";
 
 export const GIWA_SEPOLIA_CHAIN_ID = 91342;
@@ -42,8 +45,18 @@ export async function readRecentConfigs(limit = 10): Promise<{
     throw new Error(`RPC chain mismatch: expected 91342, received ${actualChainId}.`);
   }
 
-  const blockNumber = await ammoraPublicClient.getBlockNumber();
-  const registry = AMMORA_DEPLOYMENT.contracts.launch.configRegistry;
+  const blockNumber = await resolveAmmoraFinalizedHead(
+    [ammoraPublicClient],
+    giwaSepoliaAutoRoute.finality,
+  );
+  const launch = AMMORA_DEPLOYMENT.contracts.launch;
+  await verifyAmmoraV4CoreAtBlock(ammoraPublicClient as never, {
+    configRegistry: launch.configRegistry,
+    launchFactory: launch.factory,
+    graduationAdapter: launch.graduationAdapter,
+    feePolicy: launch.feePolicy,
+  }, blockNumber);
+  const registry = launch.configRegistry;
   const nextConfigId = await getAmmoraV4NextConfigId(
     ammoraPublicClient as never,
     registry,
