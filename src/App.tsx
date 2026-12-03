@@ -35,11 +35,8 @@ declare global {
 
 type WalletState = { address: string; chainId: number } | null;
 
-// No Config is launch-approved until its full economic policy and derived
-// graduation reserves have been independently reviewed against Ammora's current guidance.
-const QUALIFIED_CONFIG_HASHES = new Set<string>();
-const isLaunchConfigQualified = (entry: AmmoraConfigSnapshot) =>
-  entry.enabled && QUALIFIED_CONFIG_HASHES.has(entry.configHash.toLowerCase());
+// Config approval is an explicit local wallet-policy decision tied to its immutable hash.
+
 const shortAddress = (value: string) => `${value.slice(0, 6)}…${value.slice(-4)}`;
 const shortHash = (value: string) => `${value.slice(0, 10)}…${value.slice(-8)}`;
 const displayAmount = (value: bigint | number | string) => String(value);
@@ -53,6 +50,7 @@ export default function App() {
   const [configError, setConfigError] = useState("");
   const [notice, setNotice] = useState("Connect a wallet to view the GIWA Sepolia workspace.");
   const [selectedConfigId, setSelectedConfigId] = useState("");
+  const [reviewedConfigHash, setReviewedConfigHash] = useState("");
   const [tokenName, setTokenName] = useState("");
   const [tokenSymbol, setTokenSymbol] = useState("");
   const [metadataURI, setMetadataURI] = useState("");
@@ -129,8 +127,8 @@ export default function App() {
       return;
     }
     const selected = configs.find((entry) => entry.configId.toString() === selectedConfigId);
-    if (!selected || !isLaunchConfigQualified(selected)) {
-      setNotice("No independently qualified launch Config is selected. Review the complete economic policy and graduation reserves first; no transaction was sent.");
+    if (!selected || !selected.enabled || reviewedConfigHash.toLowerCase() !== selected.configHash.toLowerCase()) {
+      setNotice("Select an enabled Config and acknowledge its immutable Config hash and economic policy before launching.");
       return;
     }
     if (
@@ -174,6 +172,9 @@ export default function App() {
         snapshotBlock,
       );
       if (!config.enabled) throw new Error("The selected Config is no longer enabled.");
+      if (config.configHash.toLowerCase() !== reviewedConfigHash.toLowerCase()) {
+        throw new Error("The Config changed since review. Refresh and review the new immutable Config hash.");
+      }
       if (
         config.config.tokenDecimals < 6 ||
         config.config.tokenDecimals > 9 ||
@@ -285,7 +286,7 @@ export default function App() {
               <span className="config-id">CONFIG #{entry.configId.toString()}</span>
               <strong>{entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
               <span className="config-hash">{shortHash(entry.configHash)}</span>
-              <span className="config-review">LAUNCH READINESS: {isLaunchConfigQualified(entry) ? "QUALIFIED FOR TESTNET REVIEW" : "NOT QUALIFIED — ECONOMIC REVIEW REQUIRED"}</span>
+              <span className="config-review">LAUNCH READINESS: {entry.enabled && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase() ? "REVIEW ACKNOWLEDGED IN THIS SESSION" : "REVIEW REQUIRED"}</span>
             </div>
             <div className="config-details">
               <span>Owner <b>{shortAddress(entry.identity.owner)}</b></span>
@@ -305,14 +306,31 @@ export default function App() {
             <div className="launch-fields">
               <label>Enabled Config<select value={selectedConfigId} onChange={(event) => setSelectedConfigId(event.target.value)} disabled={busy}>
                 <option value="">Choose a Config to review</option>
-                {configs.filter(isLaunchConfigQualified).map((entry) => <option key={entry.configId.toString()} value={entry.configId.toString()}>Config #{entry.configId.toString()} · {entry.config.tokenDecimals} decimals</option>)}
+                {configs.filter((entry) => entry.enabled).map((entry) => <option key={entry.configId.toString()} value={entry.configId.toString()}>Config #{entry.configId.toString()} · {entry.config.tokenDecimals} decimals</option>)}
               </select></label>
-              <small>Configured creation fee: {selectedConfigId && configs.find((entry) => entry.configId.toString() === selectedConfigId) ? `${formatEther(configs.find((entry) => entry.configId.toString() === selectedConfigId)!.config.poolCreationFee)} ETH` : "No independently qualified Config is currently approved for launch."}</small>
-              <small>Launch remains locked until a Config's complete economics, recipients, vesting, LP allocation and derived graduation reserves are reviewed.</small>
+              <small>Configured creation fee: {selectedConfigId && configs.find((entry) => entry.configId.toString() === selectedConfigId) ? formatEther(configs.find((entry) => entry.configId.toString() === selectedConfigId)!.config.poolCreationFee) + " ETH" : "Select an enabled Config."}</small>
+              {selectedConfigId && (() => {
+                const entry = configs.find((item) => item.configId.toString() === selectedConfigId);
+                if (!entry) return null;
+                return <div className="config-review-panel">
+                  <strong>Config #{entry.configId.toString()} · Immutable policy</strong>
+                  <small>Hash: {entry.configHash}</small>
+                  <small>Owner: {entry.identity.owner}</small>
+                  <small>Fee claimer: {entry.identity.feeClaimer}</small>
+                  <small>Quote token: {entry.config.quoteToken}</small>
+                  <small>Creation fee: {formatEther(entry.config.poolCreationFee)} ETH · Cliff fee: {entry.config.cliffFeeBps} bps</small>
+                  <small>Creator share: {entry.config.creatorShareOfNonProtocolBps} bps · Migration mode: {entry.config.migrationMode}</small>
+                  <small>Migration base threshold: {displayAmount(entry.config.migrationBaseThreshold)} · Quote threshold: {displayAmount(entry.config.migrationQuoteThreshold)}</small>
+                  <small>Total supply: {displayAmount(entry.config.totalSupply)} · Decimals: {entry.config.tokenDecimals}</small>
+                  <small>Partner recipient: {entry.config.partnerRecipient} · Leftover receiver: {entry.config.leftoverReceiver}</small>
+                  <small>LP partner: {entry.config.liquidityDistribution.partner} · Partner locked: {entry.config.liquidityDistribution.partnerPermanentLockedBps} bps · Creator locked: {entry.config.liquidityDistribution.creatorPermanentLockedBps} bps</small>
+                  <label className="review-check"><input type="checkbox" checked={reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase()} onChange={(event) => setReviewedConfigHash(event.target.checked ? entry.configHash : "")} disabled={busy || !entry.enabled} /> I reviewed this Config's immutable economics, recipients, vesting, LP allocation and graduation thresholds.</label>
+                </div>;
+              })()}
               <label>Token name<input value={tokenName} onChange={(event) => setTokenName(event.target.value)} placeholder="Example Token" maxLength={64} disabled={busy} /></label>
               <label>Token symbol<input value={tokenSymbol} onChange={(event) => setTokenSymbol(event.target.value.toUpperCase())} placeholder="EXM" maxLength={12} disabled={busy} /></label>
               <label>Metadata URI<input value={metadataURI} onChange={(event) => setMetadataURI(event.target.value)} placeholder="ipfs://… or https://…" disabled={busy} /></label>
-              <button className="launch-action" onClick={() => void launchToken()} disabled={busy || !wallet || !onTargetNetwork || !selectedConfigId || !configs.some((entry) => entry.configId.toString() === selectedConfigId && isLaunchConfigQualified(entry))}>{busy ? "Processing…" : "Review & launch in wallet"} <span>↗</span></button>
+              <button className="launch-action" onClick={() => void launchToken()} disabled={busy || !wallet || !onTargetNetwork || !selectedConfigId || !configs.some((entry) => entry.configId.toString() === selectedConfigId && entry.enabled && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase())}>{busy ? "Processing…" : "Review & launch in wallet"} <span>↗</span></button>
               {(!wallet || !onTargetNetwork) && <small>Connect wallet and select GIWA Sepolia to enable launch.</small>}
               {launchHash && <small>Transaction: <a href={`https://sepolia-explorer.giwa.io/tx/${launchHash}`} target="_blank" rel="noreferrer">{shortHash(launchHash)} ↗</a></small>}
               {createdToken && <small>Token: <a href={`https://sepolia-explorer.giwa.io/address/${createdToken}`} target="_blank" rel="noreferrer">{shortAddress(createdToken)} ↗</a></small>}
