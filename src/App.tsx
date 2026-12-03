@@ -10,6 +10,7 @@ import {
   parseAmmoraV4LaunchCreatedReceipt,
   verifyAmmoraV4CoreAtBlock,
 } from "@ammora-protocol/sdk";
+import { deriveConfigFromTemplate } from "./lib/configPreview";
 import {
   AMMORA_DEPLOYMENT,
   GIWA_SEPOLIA_CHAIN_ID,
@@ -66,6 +67,10 @@ export default function App() {
   const [notice, setNotice] = useState("Connect a wallet to view the GIWA Sepolia workspace.");
   const [selectedConfigId, setSelectedConfigId] = useState("");
   const [reviewedConfigHash, setReviewedConfigHash] = useState("");
+  const [previewSaleSupply, setPreviewSaleSupply] = useState("100000000");
+  const [previewQuoteThreshold, setPreviewQuoteThreshold] = useState("6");
+  const [configPreview, setConfigPreview] = useState<any>(null);
+  const [previewError, setPreviewError] = useState("");
   const [tokenName, setTokenName] = useState("");
   const [tokenSymbol, setTokenSymbol] = useState("");
   const [metadataURI, setMetadataURI] = useState("");
@@ -94,6 +99,54 @@ export default function App() {
       setNextConfigId(result.nextConfigId.toString());
     } catch (error) {
       setConfigError(error instanceof Error ? error.message : "Could not read Ammora configs.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function previewConfig() {
+    const template = configs.find((entry) => entry.configId.toString() === selectedConfigId);
+    if (!template || !template.enabled || isInvalidLaunchConfig(template)) {
+      setPreviewError("Select an enabled Config that passes Ammora SDK validation.");
+      setConfigPreview(null);
+      return;
+    }
+    if (!/^\\d+(\\.\\d+)?$/.test(previewSaleSupply) || !/^\\d+(\\.\\d+)?$/.test(previewQuoteThreshold)) {
+      setPreviewError("Enter positive decimal amounts for sale supply and WETH threshold.");
+      setConfigPreview(null);
+      return;
+    }
+    setBusy(true);
+    setPreviewError("");
+    setConfigPreview(null);
+    try {
+      const quoteDecimals = await ammoraPublicClient.readContract({
+        address: template.config.quoteToken,
+        abi: erc20Abi,
+        functionName: "decimals",
+      });
+      const quoteSymbol = await ammoraPublicClient.readContract({
+        address: template.config.quoteToken,
+        abi: erc20Abi,
+        functionName: "symbol",
+      });
+      const saleSupplyRaw = parseUnits(previewSaleSupply, template.config.tokenDecimals);
+      const quoteThresholdRaw = parseUnits(previewQuoteThreshold, Number(quoteDecimals));
+      const result = deriveConfigFromTemplate(template, saleSupplyRaw, quoteThresholdRaw);
+      setConfigPreview({
+        ...result,
+        quoteDecimals: Number(quoteDecimals),
+        quoteSymbol,
+        saleSupply: previewSaleSupply,
+        quoteThreshold: previewQuoteThreshold,
+        templateId: template.configId.toString(),
+        templateHash: template.configHash,
+        tokenDecimals: template.config.tokenDecimals,
+        quoteToken: template.config.quoteToken,
+      });
+      setNotice("Read-only Config preview calculated and validated by Ammora SDK. No wallet request or transaction was made.");
+    } catch (error) {
+      setPreviewError(error instanceof Error ? error.message : "Could not calculate the Config preview.");
     } finally {
       setBusy(false);
     }
@@ -515,6 +568,28 @@ export default function App() {
                   <label className="review-check"><input type="checkbox" checked={reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase()} onChange={(event) => setReviewedConfigHash(event.target.checked ? entry.configHash : "")} disabled={busy || !entry.enabled} /> I reviewed this Config's immutable economics, recipients, vesting, LP allocation and graduation thresholds.</label>
                 </div>;
               })()}
+              <div className="config-review-panel">
+                <strong>AMOR Config Preview · Read only</strong>
+                <small>Uses the selected on-chain template and Ammora's native curve helper. No wallet signature or transaction.</small>
+                <label>Sale supply ({{selectedConfigId && configs.find((entry) => entry.configId.toString() === selectedConfigId)?.config.tokenDecimals}})<input value={previewSaleSupply} onChange={(event) => { setPreviewSaleSupply(event.target.value); setConfigPreview(null); }} placeholder="100000000" disabled={busy} /></label>
+                <label>Graduation quote threshold ({quote token})<input value={previewQuoteThreshold} onChange={(event) => { setPreviewQuoteThreshold(event.target.value); setConfigPreview(null); }} placeholder="6" disabled={busy} /></label>
+                <button className="launch-action" onClick={() => void previewConfig()} disabled={busy || !selectedConfigId}>Calculate native curve preview</button>
+                {previewError && <small className="config-warning">{previewError}</small>}
+                {configPreview && <div className="preview-results">
+                  <strong>SDK validation passed · Template #{configPreview.templateId}</strong>
+                  <small>Template hash: {configPreview.templateHash}</small>
+                  <small>Sale allocation: {formatUnits(configPreview.economics.saleAllocationRaw, configPreview.tokenDecimals)} AMOR</small>
+                  <small>Calculated migration base reserve: {formatUnits(configPreview.economics.grossMigrationBaseRaw, configPreview.tokenDecimals)} AMOR</small>
+                  <small>Calculated migration quote used: {formatUnits(configPreview.economics.grossMigrationQuoteRaw, configPreview.quoteDecimals)} {configPreview.quoteSymbol}</small>
+                  <small>Migration quote fee: {formatUnits(configPreview.economics.migrationQuoteFeeRaw, configPreview.quoteDecimals)} {configPreview.quoteSymbol}</small>
+                  <small>Quote surplus to protocol: {formatUnits(configPreview.economics.quoteSurplusToProtocolRaw, configPreview.quoteDecimals)} {configPreview.quoteSymbol}</small>
+                  <small>Template vesting reserve: {formatUnits(configPreview.economics.lockedBaseRaw, configPreview.tokenDecimals)} AMOR</small>
+                  <small>SDK-derived total supply: {formatUnits(configPreview.economics.totalSupplyRaw, configPreview.tokenDecimals)} AMOR</small>
+                  <small>Requested total supply: 1,000,000,000 AMOR · Difference: {formatUnits(configPreview.economics.totalSupplyRaw - parseUnits("1000000000", configPreview.tokenDecimals), configPreview.tokenDecimals)} AMOR</small>
+                  <small>Opening / graduation USD market caps are not validated: this preview uses the native curve and does not use a USD oracle.</small>
+                  <small>LP lock, team allocation, and the proposed 300M/500M buckets are inherited from template policy or require a separately reviewed allocation design; this helper does not guarantee those figures.</small>
+                </div>}
+              </div>
               <label>Token name<input value={tokenName} onChange={(event) => setTokenName(event.target.value)} placeholder="Example Token" maxLength={64} disabled={busy} /></label>
               <label>Token symbol<input value={tokenSymbol} onChange={(event) => setTokenSymbol(event.target.value.toUpperCase())} placeholder="EXM" maxLength={12} disabled={busy} /></label>
               <label>Metadata URI<input value={metadataURI} onChange={(event) => setMetadataURI(event.target.value)} placeholder="ipfs://… or https://…" disabled={busy} /></label>
