@@ -592,6 +592,7 @@ export default function App() {
           </button>
         </div>
       </header>
+      <div className="wallet-feedback" role="status" aria-live="polite">{notice}</div>
 
       <section className="hero">
         <div className="eyebrow"><span className="eyebrow-line" /> TESTNET WORKSPACE</div>
