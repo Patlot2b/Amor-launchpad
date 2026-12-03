@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import { createWalletClient, custom, defineChain, formatEther } from "viem";
+import { createWalletClient, custom, defineChain, erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
 import {
+  AmmoraSwapClient,
+  DammV2Client,
+  planERC20Approvals,
   buildCreateAmmoraV4Launch,
   getAmmoraV4ConfigAtBlock,
   parseAmmoraV4LaunchCreatedReceipt,
@@ -66,6 +69,16 @@ export default function App() {
   const [launchHash, setLaunchHash] = useState("");
   const [createdToken, setCreatedToken] = useState("");
   const [createdCurve, setCreatedCurve] = useState("");
+  const [swapModel, setSwapModel] = useState<"dbc" | "concentrated">("dbc");
+  const [swapPool, setSwapPool] = useState("");
+  const [swapTokenIn, setSwapTokenIn] = useState("");
+  const [swapAmountIn, setSwapAmountIn] = useState("");
+  const [preparedSwap, setPreparedSwap] = useState<any>(null);
+  const [swapQuoteText, setSwapQuoteText] = useState("");
+  const [liquidityPool, setLiquidityPool] = useState("");
+  const [liquidityBaseAmount, setLiquidityBaseAmount] = useState("");
+  const [liquidityQuoteAmount, setLiquidityQuoteAmount] = useState("");
+  const [liquidityStatus, setLiquidityStatus] = useState("");
 
   async function loadConfigs() {
     setBusy(true);
@@ -222,10 +235,12 @@ export default function App() {
       setLaunchHash(hash);
       setNotice("Transaction submitted. Waiting for the GIWA Sepolia receipt…");
 
-      const receipt = await ammoraPublicClient.waitForTransactionReceipt({ hash });
+      const receipt = await ammoraPublicClient.waitForTransactionReceipt({ hash, confirmations: 13, retryCount: 0, timeout: 180_000, pollingInterval: 6_000 });
       if (receipt.status !== "success") {
         throw new Error("The launch transaction reverted. Review the receipt in GIWA Explorer; no token was created.");
       }
+      const canonicalBlock = await ammoraPublicClient.getBlock({ blockNumber: receipt.blockNumber });
+      if (canonicalBlock.hash !== receipt.blockHash) throw new Error("Launch receipt is not canonical. Reconcile the existing transaction; do not resend.");
       const created = parseAmmoraV4LaunchCreatedReceipt(receipt as never, contracts.factory);
       if (created.configId !== configId || created.configHash !== config.configHash) {
         throw new Error("Receipt Config does not match the selected Config. Check the transaction in the explorer.");
@@ -236,6 +251,171 @@ export default function App() {
       await loadConfigs();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Token launch failed or could not be confirmed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function walletClientForConnectedAccount() {
+    if (!wallet || !window.ethereum || wallet.chainId !== GIWA_SEPOLIA_CHAIN_ID) {
+      throw new Error("Connect a wallet on GIWA Sepolia first.");
+    }
+    return createWalletClient({
+      account: wallet.address as `0x${string}`,
+      chain: giwaSepolia,
+      transport: custom(window.ethereum as never),
+    });
+  }
+
+  async function quoteSwap() {
+    if (!wallet) { setNotice("Connect a wallet before preparing a swap."); return; }
+    if (!/^0x[a-fA-F0-9]{40}$/.test(swapPool) || !/^0x[a-fA-F0-9]{40}$/.test(swapTokenIn)) {
+      setNotice("Enter a valid curve/pool address and input-token address.");
+      return;
+    }
+    if (!/^\\d+(\\.\\d+)?$/.test(swapAmountIn) || Number(swapAmountIn) <= 0) {
+      setNotice("Enter a positive input amount.");
+      return;
+    }
+    setBusy(true);
+    setPreparedSwap(null);
+    setSwapQuoteText("");
+    try {
+      const swaps = await AmmoraSwapClient.create(ammoraPublicClient, {
+        deploymentCatalog: { [GIWA_SEPOLIA_CHAIN_ID]: AMMORA_DEPLOYMENT },
+      });
+      const decimals = await ammoraPublicClient.readContract({
+        address: swapTokenIn as `0x${string}`, abi: erc20Abi, functionName: "decimals",
+      });
+      const symbol = await ammoraPublicClient.readContract({
+        address: swapTokenIn as `0x${string}`, abi: erc20Abi, functionName: "symbol",
+      });
+      const amountIn = parseUnits(swapAmountIn, Number(decimals));
+      if (amountIn <= 0n) throw new Error("Input amount must be positive.");
+      const prepared = await swaps.prepareExactIn({
+        model: swapModel,
+        pool: swapPool as `0x${string}`,
+        tokenIn: swapTokenIn as `0x${string}`,
+        inputAsset: "erc20",
+        amountIn,
+        payer: wallet.address as `0x${string}`,
+        recipient: wallet.address as `0x${string}`,
+        slippageBps: 100,
+        executionMode: "direct-wallet",
+      });
+      const outputDecimals = await ammoraPublicClient.readContract({
+        address: prepared.quote.tokenOut, abi: erc20Abi, functionName: "decimals",
+      });
+      const outputSymbol = await ammoraPublicClient.readContract({
+        address: prepared.quote.tokenOut, abi: erc20Abi, functionName: "symbol",
+      });
+      setPreparedSwap(prepared);
+      setSwapQuoteText(`Pay ${formatUnits(amountIn, Number(decimals))} ${symbol}; expected ${formatUnits(prepared.quote.expectedAmountOut, Number(outputDecimals))} ${outputSymbol}; minimum ${formatUnits(prepared.quote.minimumAmountOut, Number(outputDecimals))} ${outputSymbol}. Quote block ${prepared.quote.quoteBlockNumber}. Slippage limit 1%.`);
+      setNotice("Swap quote prepared. Review the input, output minimum and token approval before confirming.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not prepare swap quote.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function executeSwap() {
+    if (!preparedSwap) return;
+    setBusy(true);
+    try {
+      const result = await preparedSwap.execute(walletClientForConnectedAccount(), {
+        onStatus: (status: unknown) => setNotice(`Swap: ${String(status)}`),
+      });
+      setNotice(`Swap confirmed: ${result.hash}. Received ${result.amountReceived === null ? "not independently reconciled" : String(result.amountReceived) + " raw units"}.`);
+      setPreparedSwap(null);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Swap did not complete.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createLiquidityPosition() {
+    if (!wallet) { setNotice("Connect a wallet before adding liquidity."); return; }
+    if (!/^0x[a-fA-F0-9]{40}$/.test(liquidityPool)) {
+      setNotice("Enter the canonical concentrated ARL pool address after graduation.");
+      return;
+    }
+    if (!/^\\d+(\\.\\d+)?$/.test(liquidityBaseAmount) || !/^\\d+(\\.\\d+)?$/.test(liquidityQuoteAmount)
+      || Number(liquidityBaseAmount) <= 0 || Number(liquidityQuoteAmount) <= 0) {
+      setNotice("Enter positive maximum amounts for both pool assets.");
+      return;
+    }
+    setBusy(true);
+    setLiquidityStatus("Reading pool and preparing a new unlocked LP position…");
+    try {
+      const contracts = AMMORA_DEPLOYMENT.contracts.launch;
+      const sdk = new DammV2Client(
+        ammoraPublicClient,
+        liquidityPool as `0x${string}`,
+        "concentrated",
+        contracts.concentratedFactory,
+        contracts.concentratedPositionManager,
+      );
+      const state = await sdk.getPoolState();
+      const [baseDecimals, quoteDecimals] = await Promise.all([
+        ammoraPublicClient.readContract({ address: state.baseToken, abi: erc20Abi, functionName: "decimals" }),
+        ammoraPublicClient.readContract({ address: state.quoteToken, abi: erc20Abi, functionName: "decimals" }),
+      ]);
+      const maximumBaseAmount = parseUnits(liquidityBaseAmount, Number(baseDecimals));
+      const maximumQuoteAmount = parseUnits(liquidityQuoteAmount, Number(quoteDecimals));
+      const plan = await sdk.planCreateAndAddManagedConcentratedPosition({
+        maximumBaseAmount,
+        maximumQuoteAmount,
+        slippageBps: 100,
+        recipient: wallet.address as `0x${string}`,
+        deadline: BigInt(Math.floor(Date.now() / 1000) + 600),
+      });
+      setLiquidityStatus("Checking exact token approvals…");
+      const approvals = await planERC20Approvals(
+        ammoraPublicClient,
+        wallet.address as `0x${string}`,
+        plan.approvalRequirements,
+      );
+      const client = walletClientForConnectedAccount();
+      const submit = async (tx: { to: `0x${string}`; data: `0x${string}`; value?: bigint }) => {
+        await ammoraPublicClient.call({ account: wallet.address as `0x${string}`, ...tx });
+        const hash = await client.sendTransaction({
+          account: wallet.address as `0x${string}`,
+          chain: giwaSepolia,
+          to: tx.to,
+          data: tx.data,
+          ...(tx.value === undefined ? {} : { value: tx.value }),
+        });
+        setLiquidityStatus(`Transaction submitted: ${hash}. Waiting for confirmation…`);
+        const receipt = await ammoraPublicClient.waitForTransactionReceipt({
+          hash, confirmations: 13, retryCount: 0, timeout: 180_000, pollingInterval: 6_000,
+        });
+        if (receipt.status !== "success") throw new Error(`Transaction reverted: ${hash}`);
+        const block = await ammoraPublicClient.getBlock({ blockNumber: receipt.blockNumber });
+        if (block.hash !== receipt.blockHash) throw new Error("Noncanonical transaction receipt. Reconcile before retrying.");
+        return hash;
+      };
+      for (const approval of approvals) {
+        for (const tx of approval.transactions) {
+          setLiquidityStatus(`Approving exact amount for ${approval.requirement.token}…`);
+          await submit(tx);
+        }
+        const allowance = await ammoraPublicClient.readContract({
+          address: approval.requirement.token,
+          abi: erc20Abi,
+          functionName: "allowance",
+          args: [wallet.address as `0x${string}`, approval.requirement.spender],
+        });
+        if (allowance < approval.requirement.amount) throw new Error("Confirmed allowance is below the exact amount required.");
+      }
+      setLiquidityStatus("Simulating and creating your new unlocked position…");
+      const hash = await submit(plan.transaction);
+      setLiquidityStatus(`Liquidity position transaction confirmed: ${hash}. Use the wallet's position list to verify the new Manager NFT.`);
+      setNotice("New concentrated liquidity position confirmed on GIWA Sepolia.");
+    } catch (error) {
+      setLiquidityStatus(error instanceof Error ? error.message : "Liquidity position creation failed.");
+      setNotice("Liquidity action stopped. Review the error and any confirmed transaction receipts before retrying.");
     } finally {
       setBusy(false);
     }
@@ -356,8 +536,26 @@ export default function App() {
               {createdCurve && <small>ALC curve: <a href={`https://sepolia-explorer.giwa.io/address/${createdCurve}`} target="_blank" rel="noreferrer">{shortAddress(createdCurve)} ↗</a></small>}
             </div>
           </article>
-          <article className="feature-card"><div className="card-top"><span className="card-icon">↗</span><span className="card-index">02 / TRADE</span></div><h3>Swap</h3><p>ALC buy/sell and post-graduation ARL trading will be connected after quote, allowance and receipt checks are added.</p><button className="disabled-action" disabled>Coming after launch verification <span>↗</span></button></article>
-          <article className="feature-card"><div className="card-top"><span className="card-icon">◈</span><span className="card-index">03 / LIQUIDITY</span></div><h3>Liquidity</h3><p>Pool positions and liquidity management require separate ARL pool and position-manager integration.</p><button className="disabled-action" disabled>Coming after swap integration <span>↗</span></button></article>
+          <article className="feature-card"><div className="card-top"><span className="card-icon">↗</span><span className="card-index">02 / TRADE</span></div><h3>Swap</h3><p>Quote and trade a token on its ALC curve before graduation or its canonical concentrated ARL pool after graduation. Exact approval and wallet confirmation are required.</p>
+            <div className="launch-fields">
+              <label>Market stage<select value={swapModel} onChange={(event) => { setSwapModel(event.target.value as "dbc" | "concentrated"); setPreparedSwap(null); }} disabled={busy}><option value="dbc">Pre-graduation · ALC curve</option><option value="concentrated">Post-graduation · ARL concentrated</option></select></label>
+              <label>Curve / canonical pool<input value={swapPool} onChange={(event) => { setSwapPool(event.target.value); setPreparedSwap(null); }} placeholder="0x…" disabled={busy} /></label>
+              <label>Input token address<input value={swapTokenIn} onChange={(event) => { setSwapTokenIn(event.target.value); setPreparedSwap(null); }} placeholder="0x…" disabled={busy} /></label>
+              <label>Amount in (human units)<input value={swapAmountIn} onChange={(event) => { setSwapAmountIn(event.target.value); setPreparedSwap(null); }} placeholder="0.01" disabled={busy} /></label>
+              <button className="launch-action" onClick={() => void quoteSwap()} disabled={busy || !wallet || !onTargetNetwork}>Prepare swap quote ↗</button>
+              {swapQuoteText && <small>{swapQuoteText}</small>}
+              {preparedSwap && <button className="launch-action" onClick={() => void executeSwap()} disabled={busy}>Confirm swap in wallet ↗</button>}
+            </div>
+          </article>
+          <article className="feature-card"><div className="card-top"><span className="card-icon">◈</span><span className="card-index">03 / LIQUIDITY</span></div><h3>Liquidity</h3><p>Create a new unlocked concentrated LP position for a graduated ARL pool. This does not alter or unlock the initial locked migration positions.</p>
+            <div className="launch-fields">
+              <label>Canonical concentrated ARL pool<input value={liquidityPool} onChange={(event) => setLiquidityPool(event.target.value)} placeholder="0x…" disabled={busy} /></label>
+              <label>Maximum base amount<input value={liquidityBaseAmount} onChange={(event) => setLiquidityBaseAmount(event.target.value)} placeholder="0.0" disabled={busy} /></label>
+              <label>Maximum quote amount<input value={liquidityQuoteAmount} onChange={(event) => setLiquidityQuoteAmount(event.target.value)} placeholder="0.0" disabled={busy} /></label>
+              <button className="launch-action" onClick={() => void createLiquidityPosition()} disabled={busy || !wallet || !onTargetNetwork}>Review & create LP position ↗</button>
+              {liquidityStatus && <small>{liquidityStatus}</small>}
+            </div>
+          </article>
         </div>
       </section>
 
