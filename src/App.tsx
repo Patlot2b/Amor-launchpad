@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAppKit, useAppKitAccount, useAppKitNetwork, useAppKitProvider } from "@reown/appkit/react";
-import { createWalletClient, custom, defineChain, erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
+import { createWalletClient, custom, erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
+import { giwaSepolia } from "./wallet";
 import {
   AmmoraSwapClient,
   DammV2Client,
@@ -19,15 +20,6 @@ import {
   readRecentConfigs,
   type AmmoraConfigSnapshot,
 } from "./lib/ammora";
-
-const giwaSepolia = defineChain({
-  id: 91342,
-  name: "GIWA Sepolia",
-  nativeCurrency: { name: "Sepolia Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: { default: { http: ["https://sepolia-rpc.giwa.io"] } },
-  blockExplorers: { default: { name: "GIWA Explorer", url: "https://sepolia-explorer.giwa.io" } },
-  testnet: true,
-});
 
 type EthereumProvider = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
@@ -82,6 +74,7 @@ export default function App() {
   const { chainId: appKitChainId } = useAppKitNetwork();
   const { walletProvider } = useAppKitProvider("eip155");
   const [appKitProvider, setAppKitProvider] = useState<EthereumProvider | undefined>(undefined);
+  const [eip6963Providers, setEip6963Providers] = useState<EthereumProvider[]>([]);
   const [wallet, setWallet] = useState<WalletState>(null);
   const [busy, setBusy] = useState(false);
   const [walletConnecting, setWalletConnecting] = useState(false);
@@ -181,6 +174,7 @@ export default function App() {
     const injected = window.ethereum;
     const candidates = [
       appKitProvider,
+      ...eip6963Providers,
       ...(injected?.providers ?? []),
       window.okxwallet,
       window.coinbaseWallet,
@@ -526,11 +520,25 @@ export default function App() {
   }, [walletProvider]);
 
   useEffect(() => {
-    if (appKitConnected && appKitAddress && typeof appKitChainId === "number") {
-      setWallet({ address: appKitAddress, chainId: appKitChainId });
-      setNotice(appKitChainId === GIWA_SEPOLIA_CHAIN_ID
+    const onAnnounce = (event: Event) => {
+      const detail = (event as CustomEvent<{ provider?: EthereumProvider }>).detail;
+      const provider = detail?.provider;
+      if (provider && typeof provider.request === "function") {
+        setEip6963Providers((current) => current.includes(provider) ? current : [...current, provider]);
+      }
+    };
+    window.addEventListener("eip6963:announceProvider", onAnnounce);
+    window.dispatchEvent(new Event("eip6963:requestProvider"));
+    return () => window.removeEventListener("eip6963:announceProvider", onAnnounce);
+  }, []);
+
+  useEffect(() => {
+    const chainId = Number(appKitChainId);
+    if (appKitConnected && appKitAddress && Number.isFinite(chainId)) {
+      setWallet({ address: appKitAddress, chainId });
+      setNotice(chainId === GIWA_SEPOLIA_CHAIN_ID
         ? "Wallet connected to GIWA Sepolia."
-        : `Wallet connected on chain ${appKitChainId}. Switch to GIWA Sepolia before testnet transactions.`);
+        : `Wallet connected on chain ${chainId}. Switch to GIWA Sepolia before testnet transactions.`);
     } else {
       setWallet(null);
     }
