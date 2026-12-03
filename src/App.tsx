@@ -36,17 +36,15 @@ type EthereumProvider = {
   providers?: EthereumProvider[];
 };
 
-declare global {
-  interface Window {
-    ethereum?: EthereumProvider;
-    okxwallet?: EthereumProvider;
-    coinbaseWallet?: EthereumProvider;
-    rabby?: EthereumProvider;
-    trustwallet?: EthereumProvider;
-    bitkeep?: { ethereum?: EthereumProvider };
-    BinanceChain?: EthereumProvider;
-    phantom?: { ethereum?: EthereumProvider };
-  }
+type WalletWindow = Window & {
+  ethereum?: EthereumProvider;
+  okxwallet?: EthereumProvider;
+  coinbaseWallet?: EthereumProvider;
+  rabby?: EthereumProvider;
+  trustwallet?: EthereumProvider;
+  bitkeep?: { ethereum?: EthereumProvider };
+  BinanceChain?: EthereumProvider;
+  phantom?: { ethereum?: EthereumProvider };
 }
 
 type WalletState = { address: string; chainId: number } | null;
@@ -171,18 +169,19 @@ export default function App() {
   }
 
   function getInjectedWallet(): EthereumProvider | undefined {
-    const injected = window.ethereum;
+    const walletWindow = window as WalletWindow;
+    const injected = walletWindow.ethereum;
     const candidates = [
       appKitProvider,
       ...eip6963Providers,
       ...(injected?.providers ?? []),
-      window.okxwallet,
-      window.coinbaseWallet,
-      window.rabby,
-      window.trustwallet,
-      window.bitkeep?.ethereum,
-      window.BinanceChain,
-      window.phantom?.ethereum,
+      walletWindow.okxwallet,
+      walletWindow.coinbaseWallet,
+      walletWindow.rabby,
+      walletWindow.trustwallet,
+      walletWindow.bitkeep?.ethereum,
+      walletWindow.BinanceChain,
+      walletWindow.phantom?.ethereum,
       injected,
     ].filter((provider): provider is EthereumProvider => Boolean(provider && typeof provider.request === "function"));
     return candidates.find((provider) => provider.isOKXWallet)
