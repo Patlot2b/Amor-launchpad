@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { defineChain } from "viem";
+import { readRecentConfigs, type AmmoraConfigSnapshot } from "./lib/ammora";
 
 const giwaSepolia = defineChain({
   id: 91342,
@@ -21,13 +22,32 @@ declare global {
 }
 
 type WalletState = { address: string; chainId: number } | null;
-
 const shortAddress = (value: string) => `${value.slice(0, 6)}…${value.slice(-4)}`;
+const shortHash = (value: string) => `${value.slice(0, 10)}…${value.slice(-8)}`;
 
 export default function App() {
   const [wallet, setWallet] = useState<WalletState>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("Connect a wallet to get started on GIWA Sepolia.");
+  const [configs, setConfigs] = useState<AmmoraConfigSnapshot[]>([]);
+  const [blockNumber, setBlockNumber] = useState("");
+  const [nextConfigId, setNextConfigId] = useState("");
+  const [configError, setConfigError] = useState("");
+  const [notice, setNotice] = useState("Connect a wallet to view the GIWA Sepolia workspace.");
+
+  async function loadConfigs() {
+    setBusy(true);
+    setConfigError("");
+    try {
+      const result = await readRecentConfigs(10);
+      setConfigs(result.configs);
+      setBlockNumber(result.blockNumber.toString());
+      setNextConfigId(result.nextConfigId.toString());
+    } catch (error) {
+      setConfigError(error instanceof Error ? error.message : "Could not read Ammora configs.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function connectWallet() {
     if (!window.ethereum) {
@@ -39,7 +59,7 @@ export default function App() {
       const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[];
       const chainHex = await window.ethereum.request({ method: "eth_chainId" }) as string;
       setWallet(accounts[0] ? { address: accounts[0], chainId: Number.parseInt(chainHex, 16) } : null);
-      setNotice("Wallet connected. Switch to GIWA Sepolia to use the testnet workspace.");
+      setNotice("Wallet connected. This interface is read-only; no transaction will be requested.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Wallet connection was cancelled.");
     } finally {
@@ -63,7 +83,7 @@ export default function App() {
       });
       const chainHex = await window.ethereum.request({ method: "eth_chainId" }) as string;
       setWallet((current) => current ? { ...current, chainId: Number.parseInt(chainHex, 16) } : current);
-      setNotice("GIWA Sepolia selected. Only use test tokens in this environment.");
+      setNotice("GIWA Sepolia selected. This workspace does not submit transactions.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not switch network.");
     } finally {
@@ -89,6 +109,7 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => { void loadConfigs(); }, []);
   const onTargetNetwork = wallet?.chainId === giwaSepolia.id;
 
   return (
@@ -106,9 +127,9 @@ export default function App() {
       </header>
 
       <section className="hero">
-        <div className="eyebrow"><span className="eyebrow-line" /> TESTNET LAUNCHPAD</div>
+        <div className="eyebrow"><span className="eyebrow-line" /> TESTNET WORKSPACE</div>
         <h1>Ideas deserve<br /><em>a launch.</em></h1>
-        <p className="hero-copy">A simple home for creating tokens and exploring on-chain markets on GIWA Sepolia.</p>
+        <p className="hero-copy">Explore Ammora launch configurations on GIWA Sepolia. Wallet connection is optional for this read-only preview.</p>
         <div className="hero-actions">
           <button className="primary-button" onClick={wallet ? switchNetwork : connectWallet}>
             {wallet ? (onTargetNetwork ? "Network connected" : "Switch to GIWA Sepolia") : "Connect wallet"} <span>↗</span>
@@ -119,32 +140,42 @@ export default function App() {
       </section>
 
       <section className="workspace">
-        <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>Build something <em>new.</em></h2></div><span className="testnet-tag">TESTNET ONLY</span></div>
+        <div className="section-heading">
+          <div><div className="eyebrow">AMMORA ON-CHAIN DATA</div><h2>Launch <em>configurations.</em></h2></div>
+          <button className="wallet-button" onClick={() => void loadConfigs()} disabled={busy}>{busy ? "Reading…" : "Refresh data ↻"}</button>
+        </div>
+        <div className="status-panel">
+          <div><div className="eyebrow">READ-ONLY STATUS</div><h3>{configError ? "Could not load configurations" : configs.length ? "Connected to Ammora registry" : "Loading registry data"}</h3>
+            <p>{configError || (blockNumber ? `Snapshot block ${blockNumber} · Next Config ID ${nextConfigId} · Latest ${configs.length} entries` : "Reading the GIWA Sepolia registry at a fixed block.")}</p></div>
+          <div className="status-meta"><span><i className={configError ? "" : "live-dot"} /> {configError ? "READ ERROR" : "READ ONLY"}</span><a href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">GIWA Explorer ↗</a></div>
+        </div>
+        {configs.length > 0 && <div className="config-list">{configs.map((entry) => (
+          <article className="config-row" key={entry.configId.toString()}>
+            <div className="config-main">
+              <span className="config-id">CONFIG #{entry.configId.toString()}</span>
+              <strong>{entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
+              <span className="config-hash">{shortHash(entry.configHash)}</span>
+            </div>
+            <div className="config-details">
+              <span>Owner <b>{shortAddress(entry.identity.owner)}</b></span>
+              <span>Fee recipient <b>{shortAddress(entry.identity.feeClaimer)}</b></span>
+              <span>Token decimals <b>{entry.config.tokenDecimals}</b></span>
+            </div>
+            <a href={`https://sepolia-explorer.giwa.io/address/${entry.identity.owner}`} target="_blank" rel="noreferrer">View owner ↗</a>
+          </article>
+        ))}</div>}
         <div className="feature-grid">
-          <article className="feature-card launch-card">
-            <div className="card-top"><span className="card-icon">✳</span><span className="card-index">01 / CREATE</span></div>
-            <h3>Token launch</h3><p>Prepare a token launch with the Ammora launch flow.</p>
-            <button className="disabled-action" disabled>Coming after config verification <span>↗</span></button>
-          </article>
-          <article className="feature-card">
-            <div className="card-top"><span className="card-icon">↗</span><span className="card-index">02 / TRADE</span></div>
-            <h3>Swap</h3><p>Swap supported test tokens once the approved route is configured.</p>
-            <button className="disabled-action" disabled>Route not configured <span>↗</span></button>
-          </article>
-          <article className="feature-card">
-            <div className="card-top"><span className="card-icon">◈</span><span className="card-index">03 / LIQUIDITY</span></div>
-            <h3>Liquidity</h3><p>Review pool information and liquidity tools for test assets.</p>
-            <button className="disabled-action" disabled>Pool config pending <span>↗</span></button>
-          </article>
+          <article className="feature-card launch-card"><div className="card-top"><span className="card-icon">✳</span><span className="card-index">01 / CREATE</span></div><h3>Token launch</h3><p>Launch creation remains unavailable until an eligible config and full transaction path are independently reviewed.</p><button className="disabled-action" disabled>Not enabled in this preview <span>↗</span></button></article>
+          <article className="feature-card"><div className="card-top"><span className="card-icon">↗</span><span className="card-index">02 / TRADE</span></div><h3>Swap</h3><p>Trading actions are not connected to this read-only registry explorer.</p><button className="disabled-action" disabled>Read-only preview <span>↗</span></button></article>
+          <article className="feature-card"><div className="card-top"><span className="card-icon">◈</span><span className="card-index">03 / LIQUIDITY</span></div><h3>Liquidity</h3><p>Pool and liquidity transaction tools are not enabled in this preview.</p><button className="disabled-action" disabled>Read-only preview <span>↗</span></button></article>
         </div>
       </section>
 
       <section className="status-panel">
-        <div><div className="eyebrow">NETWORK STATUS</div><h3>{onTargetNetwork ? "You're on the right network." : "One network. Test assets only."}</h3><p>{notice}</p></div>
-        <div className="status-meta"><span><i className={onTargetNetwork ? "live-dot" : ""} /> {onTargetNetwork ? "CONNECTED" : "AWAITING CONNECTION"}</span><a href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">GIWA Explorer ↗</a></div>
+        <div><div className="eyebrow">WALLET STATUS</div><h3>{onTargetNetwork ? "GIWA Sepolia selected." : "Testnet data only."}</h3><p>{notice}</p></div>
+        <div className="status-meta"><span><i className={onTargetNetwork ? "live-dot" : ""} /> {onTargetNetwork ? "CONNECTED" : "AWAITING NETWORK"}</span><a href="https://docs.ammora.org/" target="_blank" rel="noreferrer">Ammora docs ↗</a></div>
       </section>
-
-      <footer><span>AMOR LAUNCHPAD</span><span>Built for experiments on GIWA Sepolia · <a href="https://docs.ammora.org/" target="_blank" rel="noreferrer">Ammora docs ↗</a></span></footer>
+      <footer><span>AMOR LAUNCHPAD</span><span>GIWA Sepolia · Read-only preview · <a href="https://docs.ammora.org/" target="_blank" rel="noreferrer">Ammora docs ↗</a></span></footer>
     </main>
   );
 }
