@@ -2,7 +2,7 @@ name: Build and verify Amor Launchpad
 
 on:
   push:
-    branches: [main]
+    branches: [feature/amor-config-preview, main]
   pull_request:
     branches: [main]
 
@@ -13,9 +13,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm install
-      - run: npm run build
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+          run_install: false
+      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm build
 
   ammora-readonly:
     needs: build
@@ -25,14 +29,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+          run_install: false
       - uses: actions/checkout@v4
         with:
           repository: AmmoraLabs/ammora-examples
           path: ammora-examples
       - name: Install official Ammora read-only examples
         working-directory: ammora-examples
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: pnpm install --ignore-scripts --no-frozen-lockfile --no-audit
       - name: Verify GIWA Sepolia deployment and runtime pins
         working-directory: ammora-examples
         env:
@@ -42,7 +50,7 @@ jobs:
           AMMORA_RPC_INTERVAL_MS: 600
           AMMORA_SEND: 0
           AMMORA_READ_RECEIPT: ""
-        run: npm run quickstart:verify
+        run: pnpm quickstart:verify
       - name: Read current launchpad Configs (first 10)
         working-directory: ammora-examples
         env:
@@ -52,4 +60,4 @@ jobs:
           AMMORA_RPC_INTERVAL_MS: 600
           AMMORA_SEND: 0
           AMMORA_READ_RECEIPT: ""
-        run: npm run quickstart:configs -- 10
+        run: pnpm quickstart:configs 10
