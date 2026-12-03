@@ -32,6 +32,9 @@ type EthereumProvider = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
   on?: (event: string, listener: (...args: unknown[]) => void) => void;
   removeListener?: (event: string, listener: (...args: unknown[]) => void) => void;
+  isMetaMask?: boolean;
+  isCoinbaseWallet?: boolean;
+  providers?: EthereumProvider[];
 };
 
 declare global {
@@ -152,19 +155,39 @@ export default function App() {
     }
   }
 
+  function getInjectedWallet(): EthereumProvider | undefined {
+    const injected = window.ethereum;
+    if (!injected) return undefined;
+    // Multiple extensions may inject a provider. Prefer a MetaMask provider when available.
+    return injected.providers?.find((provider) => provider.isMetaMask)
+      ?? injected.providers?.[0]
+      ?? injected;
+  }
+
   async function connectWallet() {
-    if (!window.ethereum) {
-      setNotice("No browser wallet detected. Open this site in a wallet-enabled browser.");
+    const provider = getInjectedWallet();
+    if (!provider) {
+      setNotice("Wallet provider not detected. Open Amor Launchpad inside MetaMask/Coinbase Wallet's in-app browser, or enable the wallet extension and reload the page.");
       return;
     }
     setBusy(true);
     try {
-      const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[];
-      const chainHex = await window.ethereum.request({ method: "eth_chainId" }) as string;
-      setWallet(accounts[0] ? { address: accounts[0], chainId: Number.parseInt(chainHex, 16) } : null);
-      setNotice("Wallet connected. Transactions are available only on GIWA Sepolia and require your wallet confirmation.");
+      const accounts = await provider.request({ method: "eth_requestAccounts" }) as string[];
+      if (!Array.isArray(accounts) || !accounts[0] || !/^0x[a-fA-F0-9]{40}$/.test(accounts[0])) {
+        throw new Error("Wallet returned no valid account. Unlock the wallet and approve the connection request.");
+      }
+      const chainHex = await provider.request({ method: "eth_chainId" }) as string;
+      const chainId = Number.parseInt(chainHex, 16);
+      if (!Number.isFinite(chainId)) throw new Error("Wallet returned an invalid network ID.");
+      setWallet({ address: accounts[0], chainId });
+      setNotice(chainId === GIWA_SEPOLIA_CHAIN_ID
+        ? "Wallet connected to GIWA Sepolia."
+        : `Wallet connected on chain ${chainId}. Select Switch to GIWA Sepolia before any testnet transaction.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Wallet connection was cancelled.");
+      const message = error instanceof Error ? error.message : String(error);
+      setNotice(message.includes("4001") || message.toLowerCase().includes("rejected")
+        ? "Connection request was rejected in the wallet. Reopen the wallet and approve the connection."
+        : `Wallet connection failed: ${message}`);
     } finally {
       setBusy(false);
     }
@@ -484,20 +507,34 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!window.ethereum) return;
+    const provider = getInjectedWallet();
+    if (!provider) return;
     const updateAccounts = (...args: unknown[]) => {
       const accounts = args[0] as string[];
-      setWallet((current) => accounts?.[0] ? { address: accounts[0], chainId: current?.chainId ?? 0 } : null);
+      setWallet((current) => accounts?.[0]
+        ? { address: accounts[0], chainId: current?.chainId ?? 0 }
+        : null);
     };
     const updateChain = (...args: unknown[]) => {
       const chain = args[0] as string;
-      setWallet((current) => current ? { ...current, chainId: Number.parseInt(chain, 16) } : current);
+      const chainId = Number.parseInt(chain, 16);
+      setWallet((current) => current ? { ...current, chainId } : current);
     };
-    window.ethereum.on?.("accountsChanged", updateAccounts);
-    window.ethereum.on?.("chainChanged", updateChain);
+    // Restore an already-approved connection without opening a permission prompt.
+    void provider.request({ method: "eth_accounts" })
+      .then(async (accounts) => {
+        const list = accounts as string[];
+        if (list?.[0]) {
+          const chain = await provider.request({ method: "eth_chainId" }) as string;
+          setWallet({ address: list[0], chainId: Number.parseInt(chain, 16) });
+        }
+      })
+      .catch(() => undefined);
+    provider.on?.("accountsChanged", updateAccounts);
+    provider.on?.("chainChanged", updateChain);
     return () => {
-      window.ethereum?.removeListener?.("accountsChanged", updateAccounts);
-      window.ethereum?.removeListener?.("chainChanged", updateChain);
+      provider.removeListener?.("accountsChanged", updateAccounts);
+      provider.removeListener?.("chainChanged", updateChain);
     };
   }, []);
 
