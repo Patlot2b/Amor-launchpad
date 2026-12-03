@@ -63,6 +63,7 @@ const isInvalidLaunchConfig = (entry: AmmoraConfigSnapshot) => {
 export default function App() {
   const [wallet, setWallet] = useState<WalletState>(null);
   const [busy, setBusy] = useState(false);
+  const [walletConnecting, setWalletConnecting] = useState(false);
   const [configs, setConfigs] = useState<AmmoraConfigSnapshot[]>([]);
   const [blockNumber, setBlockNumber] = useState("");
   const [nextConfigId, setNextConfigId] = useState("");
@@ -170,7 +171,7 @@ export default function App() {
       setNotice("Wallet provider not detected. Open Amor Launchpad inside MetaMask/Coinbase Wallet's in-app browser, or enable the wallet extension and reload the page.");
       return;
     }
-    setBusy(true);
+    setWalletConnecting(true);
     try {
       const accounts = await provider.request({ method: "eth_requestAccounts" }) as string[];
       if (!Array.isArray(accounts) || !accounts[0] || !/^0x[a-fA-F0-9]{40}$/.test(accounts[0])) {
@@ -189,7 +190,7 @@ export default function App() {
         ? "Connection request was rejected in the wallet. Reopen the wallet and approve the connection."
         : `Wallet connection failed: ${message}`);
     } finally {
-      setBusy(false);
+      setWalletConnecting(false);
     }
   }
 
@@ -560,7 +561,7 @@ export default function App() {
         <h1>Ideas deserve<br /><em>a launch.</em></h1>
         <p className="hero-copy">Explore Ammora launch configurations and create tokens on GIWA Sepolia. A connected wallet is required to submit a launch transaction.</p>
         <div className="hero-actions">
-          <button className="primary-button" onClick={wallet ? switchNetwork : connectWallet}>
+          <button className="primary-button" onClick={() => void (wallet ? switchNetwork() : connectWallet())}>
             {wallet ? (onTargetNetwork ? "Network connected" : "Switch to GIWA Sepolia") : "Connect wallet"} <span>↗</span>
           </button>
           <a className="text-link" href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">Explore GIWA <span>↗</span></a>
