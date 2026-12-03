@@ -281,7 +281,7 @@ export default function App() {
     setPreparedSwap(null);
     setSwapQuoteText("");
     try {
-      const swaps = await AmmoraSwapClient.create(ammoraPublicClient, {
+      const swaps = await AmmoraSwapClient.create(ammoraPublicClient as never, {
         deploymentCatalog: { [GIWA_SEPOLIA_CHAIN_ID]: AMMORA_DEPLOYMENT },
       });
       const decimals = await ammoraPublicClient.readContract({
@@ -351,7 +351,7 @@ export default function App() {
     try {
       const contracts = AMMORA_DEPLOYMENT.contracts.launch;
       const sdk = new DammV2Client(
-        ammoraPublicClient,
+        ammoraPublicClient as never,
         liquidityPool as `0x${string}`,
         "concentrated",
         contracts.concentratedFactory,
@@ -373,7 +373,7 @@ export default function App() {
       });
       setLiquidityStatus("Checking exact token approvals…");
       const approvals = await planERC20Approvals(
-        ammoraPublicClient,
+        ammoraPublicClient as never,
         wallet.address as `0x${string}`,
         plan.approvalRequirements,
       );
