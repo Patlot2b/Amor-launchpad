@@ -46,7 +46,7 @@ export async function readRecentConfigs(limit = 10): Promise<{
   }
 
   const blockNumber = await resolveAmmoraFinalizedHead(
-    [ammoraPublicClient],
+    [ammoraPublicClient as never],
     giwaSepoliaAutoRoute.finality,
   );
   const launch = AMMORA_DEPLOYMENT.contracts.launch;
