@@ -269,6 +269,7 @@ export default function App() {
 
   async function quoteSwap() {
     if (!wallet) { setNotice("Connect a wallet before preparing a swap."); return; }
+    if (wallet.chainId !== GIWA_SEPOLIA_CHAIN_ID) { setNotice("Switch to GIWA Sepolia before preparing a swap."); return; }
     if (!/^0x[a-fA-F0-9]{40}$/.test(swapPool) || !/^0x[a-fA-F0-9]{40}$/.test(swapTokenIn)) {
       setNotice("Enter a valid curve/pool address and input-token address.");
       return;
@@ -337,6 +338,7 @@ export default function App() {
 
   async function createLiquidityPosition() {
     if (!wallet) { setNotice("Connect a wallet before adding liquidity."); return; }
+    if (wallet.chainId !== GIWA_SEPOLIA_CHAIN_ID) { setNotice("Switch to GIWA Sepolia before adding liquidity."); return; }
     if (!/^0x[a-fA-F0-9]{40}$/.test(liquidityPool)) {
       setNotice("Enter the canonical concentrated ARL pool address after graduation.");
       return;
@@ -394,24 +396,29 @@ export default function App() {
         if (receipt.status !== "success") throw new Error(`Transaction reverted: ${hash}`);
         const block = await ammoraPublicClient.getBlock({ blockNumber: receipt.blockNumber });
         if (block.hash !== receipt.blockHash) throw new Error("Noncanonical transaction receipt. Reconcile before retrying.");
-        return hash;
+        return { hash, receipt };
       };
       for (const approval of approvals) {
+        let lastApprovalBlock: bigint | undefined;
         for (const tx of approval.transactions) {
           setLiquidityStatus(`Approving exact amount for ${approval.requirement.token}…`);
-          await submit(tx);
+          const result = await submit(tx);
+          lastApprovalBlock = result.receipt.blockNumber;
         }
-        const allowance = await ammoraPublicClient.readContract({
-          address: approval.requirement.token,
-          abi: erc20Abi,
-          functionName: "allowance",
-          args: [wallet.address as `0x${string}`, approval.requirement.spender],
-        });
-        if (allowance < approval.requirement.amount) throw new Error("Confirmed allowance is below the exact amount required.");
+        if (approval.requirement.amount > 0n && approval.transactions.length > 0) {
+          const allowance = await ammoraPublicClient.readContract({
+            address: approval.requirement.token,
+            abi: erc20Abi,
+            functionName: "allowance",
+            args: [wallet.address as `0x${string}`, approval.requirement.spender],
+            blockNumber: lastApprovalBlock,
+          });
+          if (allowance < approval.requirement.amount) throw new Error("Receipt-block allowance is below the exact amount required.");
+        }
       }
       setLiquidityStatus("Simulating and creating your new unlocked position…");
-      const hash = await submit(plan.transaction);
-      setLiquidityStatus(`Liquidity position transaction confirmed: ${hash}. Use the wallet's position list to verify the new Manager NFT.`);
+      const result = await submit(plan.transaction);
+      setLiquidityStatus(`Liquidity position transaction confirmed: ${result.hash}. Use the wallet's position list to verify the new Manager NFT.`);
       setNotice("New concentrated liquidity position confirmed on GIWA Sepolia.");
     } catch (error) {
       setLiquidityStatus(error instanceof Error ? error.message : "Liquidity position creation failed.");
