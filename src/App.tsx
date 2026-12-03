@@ -3,6 +3,7 @@ import { createWalletClient, custom, defineChain, erc20Abi, formatEther, formatU
 import {
   AmmoraSwapClient,
   DammV2Client,
+  assertAmmoraV4Config,
   planERC20Approvals,
   buildCreateAmmoraV4Launch,
   getAmmoraV4ConfigAtBlock,
@@ -44,14 +45,16 @@ const shortAddress = (value: string) => `${value.slice(0, 6)}…${value.slice(-4
 const shortHash = (value: string) => `${value.slice(0, 10)}…${value.slice(-8)}`;
 const displayAmount = (value: bigint | number | string) => String(value);
 
-// Ammora's current GIWA Sepolia guide explicitly blocks this known unsafe
-// Config even if the registry still reports it as enabled.
-const BLOCKED_CONFIG_HASHES = new Set([
-  "0x6048908774397e0691bb0e19f72dabb790eb0d892d6081d3622b39e7f738e667",
-]);
-const isBlockedLaunchConfig = (entry: AmmoraConfigSnapshot) =>
-  entry.configId === 6n ||
-  BLOCKED_CONFIG_HASHES.has(entry.configHash.toLowerCase());
+// Validate the full immutable Config and curve together using Ammora's SDK.
+// Do not hard-code Config IDs: templates are examples, not a permanent denylist.
+const isInvalidLaunchConfig = (entry: AmmoraConfigSnapshot) => {
+  try {
+    assertAmmoraV4Config(entry.config, entry.segments);
+    return false;
+  } catch {
+    return true;
+  }
+};
 
 export default function App() {
   const [wallet, setWallet] = useState<WalletState>(null);
@@ -149,7 +152,7 @@ export default function App() {
       return;
     }
     const selected = configs.find((entry) => entry.configId.toString() === selectedConfigId);
-    if (!selected || !selected.enabled || isBlockedLaunchConfig(selected) || reviewedConfigHash.toLowerCase() !== selected.configHash.toLowerCase()) {
+    if (!selected || !selected.enabled || isInvalidLaunchConfig(selected) || reviewedConfigHash.toLowerCase() !== selected.configHash.toLowerCase()) {
       setNotice("Select an enabled Config and acknowledge its immutable Config hash and economic policy before launching.");
       return;
     }
@@ -160,7 +163,7 @@ export default function App() {
       selected.config.migrationBaseThreshold <= 0n ||
       selected.config.migrationQuoteThreshold <= 0n
     ) {
-      setNotice("This Config has incomplete or unsupported launch economics. Choose another Config; no transaction was sent.");
+      setNotice("This Config has incomplete or invalid launch economics. Choose another Config; no transaction was sent.");
       return;
     }
     if (!tokenName.trim() || !/^[A-Za-z0-9]{2,12}$/.test(tokenSymbol.trim())) {
@@ -195,7 +198,7 @@ export default function App() {
       );
       if (!config.enabled) throw new Error("The selected Config is no longer enabled.");
       if (isBlockedLaunchConfig(config)) {
-        throw new Error("Ammora has explicitly blocked this Config for new launches due to unsafe graduation economics.");
+        throw new Error("The selected Config failed Ammora's full Config and curve validation.");
       }
       if (config.configHash.toLowerCase() !== reviewedConfigHash.toLowerCase()) {
         throw new Error("The Config changed since review. Refresh and review the new immutable Config hash.");
@@ -490,7 +493,7 @@ export default function App() {
           <article className="config-row" key={entry.configId.toString()}>
             <div className="config-main">
               <span className="config-id">CONFIG #{entry.configId.toString()}</span>
-              <strong>{isBlockedLaunchConfig(entry) ? "Blocked by Ammora safety guidance" : entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
+              <strong>{isBlockedLaunchConfig(entry) ? "Invalid Config economics or curve" : entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
               <span className="config-hash">{shortHash(entry.configHash)}</span>
               <span className="config-review">LAUNCH READINESS: {entry.enabled && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase() ? "REVIEW ACKNOWLEDGED IN THIS SESSION" : "REVIEW REQUIRED"}</span>
             </div>
