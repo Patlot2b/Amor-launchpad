@@ -1,6 +1,17 @@
 import { useEffect, useState } from "react";
-import { defineChain } from "viem";
-import { readRecentConfigs, type AmmoraConfigSnapshot } from "./lib/ammora";
+import { createWalletClient, custom, defineChain } from "viem";
+import {
+  buildCreateAmmoraV4Launch,
+  getAmmoraV4ConfigAtBlock,
+  parseAmmoraV4LaunchCreatedReceipt,
+  verifyAmmoraV4CoreAtBlock,
+} from "@ammora-protocol/sdk";
+import {
+  AMMORA_DEPLOYMENT,
+  ammoraPublicClient,
+  readRecentConfigs,
+  type AmmoraConfigSnapshot,
+} from "./lib/ammora";
 
 const giwaSepolia = defineChain({
   id: 91342,
@@ -34,6 +45,13 @@ export default function App() {
   const [nextConfigId, setNextConfigId] = useState("");
   const [configError, setConfigError] = useState("");
   const [notice, setNotice] = useState("Connect a wallet to view the GIWA Sepolia workspace.");
+  const [selectedConfigId, setSelectedConfigId] = useState("");
+  const [tokenName, setTokenName] = useState("");
+  const [tokenSymbol, setTokenSymbol] = useState("");
+  const [metadataURI, setMetadataURI] = useState("");
+  const [launchHash, setLaunchHash] = useState("");
+  const [createdToken, setCreatedToken] = useState("");
+  const [createdCurve, setCreatedCurve] = useState("");
 
   async function loadConfigs() {
     setBusy(true);
@@ -41,6 +59,8 @@ export default function App() {
     try {
       const result = await readRecentConfigs(10);
       setConfigs(result.configs);
+      const firstEnabled = result.configs.find((entry) => entry.enabled);
+      setSelectedConfigId((current) => current || firstEnabled?.configId.toString() || "");
       setBlockNumber(result.blockNumber.toString());
       setNextConfigId(result.nextConfigId.toString());
     } catch (error) {
@@ -60,7 +80,7 @@ export default function App() {
       const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[];
       const chainHex = await window.ethereum.request({ method: "eth_chainId" }) as string;
       setWallet(accounts[0] ? { address: accounts[0], chainId: Number.parseInt(chainHex, 16) } : null);
-      setNotice("Wallet connected. This interface is read-only; no transaction will be requested.");
+      setNotice("Wallet connected. Transactions are available only on GIWA Sepolia and require your wallet confirmation.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Wallet connection was cancelled.");
     } finally {
@@ -84,9 +104,91 @@ export default function App() {
       });
       const chainHex = await window.ethereum.request({ method: "eth_chainId" }) as string;
       setWallet((current) => current ? { ...current, chainId: Number.parseInt(chainHex, 16) } : current);
-      setNotice("GIWA Sepolia selected. This workspace does not submit transactions.");
+      setNotice("GIWA Sepolia selected. Review each transaction in your wallet before confirming.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not switch network.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function launchToken() {
+    if (!wallet || !window.ethereum) {
+      setNotice("Connect a wallet before creating a token.");
+      return;
+    }
+    if (wallet.chainId !== GIWA_SEPOLIA_CHAIN_ID) {
+      setNotice("Switch your wallet to GIWA Sepolia before launching.");
+      return;
+    }
+    const selected = configs.find((entry) => entry.configId.toString() === selectedConfigId);
+    if (!selected || !selected.enabled) {
+      setNotice("Choose an enabled on-chain Config.");
+      return;
+    }
+    if (!tokenName.trim() || !/^[A-Za-z0-9]{2,12}$/.test(tokenSymbol.trim())) {
+      setNotice("Enter a token name and a symbol of 2–12 letters or numbers.");
+      return;
+    }
+    if (!/^(ipfs:\/\/|https:\/\/)/i.test(metadataURI.trim())) {
+      setNotice("Metadata URI must start with ipfs:// or https://.");
+      return;
+    }
+
+    setBusy(true);
+    setLaunchHash("");
+    setCreatedToken("");
+    setCreatedCurve("");
+    try {
+      const snapshotBlock = await ammoraPublicClient.getBlockNumber();
+      const contracts = AMMORA_DEPLOYMENT.contracts.launch;
+      await verifyAmmoraV4CoreAtBlock(ammoraPublicClient as never, {
+        configRegistry: contracts.configRegistry,
+        launchFactory: contracts.factory,
+        graduationAdapter: contracts.graduationAdapter,
+        feePolicy: contracts.feePolicy,
+      }, snapshotBlock);
+
+      const configId = BigInt(selectedConfigId);
+      const config = await getAmmoraV4ConfigAtBlock(
+        ammoraPublicClient as never,
+        contracts.configRegistry,
+        configId,
+        snapshotBlock,
+      );
+      if (!config.enabled) throw new Error("The selected Config is no longer enabled.");
+      const transaction = buildCreateAmmoraV4Launch({
+        name: tokenName.trim(),
+        symbol: tokenSymbol.trim(),
+        metadataURI: metadataURI.trim(),
+        creatorMetadataURI: metadataURI.trim(),
+        tokenDecimals: config.config.tokenDecimals,
+      }, configId, config.config.poolCreationFee);
+
+      const walletClient = createWalletClient({
+        account: wallet.address as `0x${string}`,
+        chain: giwaSepolia,
+        transport: custom(window.ethereum as never),
+      });
+      const hash = await walletClient.sendTransaction({
+        account: wallet.address as `0x${string}`,
+        to: contracts.factory,
+        ...transaction,
+      } as never);
+      setLaunchHash(hash);
+      setNotice("Transaction submitted. Waiting for the GIWA Sepolia receipt…");
+
+      const receipt = await ammoraPublicClient.waitForTransactionReceipt({ hash });
+      const created = parseAmmoraV4LaunchCreatedReceipt(receipt as never, contracts.factory);
+      if (created.configId !== configId || created.configHash !== config.configHash) {
+        throw new Error("Receipt Config does not match the selected Config. Check the transaction in the explorer.");
+      }
+      setCreatedToken(created.token);
+      setCreatedCurve(created.curve);
+      setNotice("Token launch confirmed on GIWA Sepolia.");
+      await loadConfigs();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Token launch failed or could not be confirmed.");
     } finally {
       setBusy(false);
     }
@@ -182,7 +284,7 @@ export default function App() {
         <div><div className="eyebrow">WALLET STATUS</div><h3>{onTargetNetwork ? "GIWA Sepolia selected." : "Testnet data only."}</h3><p>{notice}</p></div>
         <div className="status-meta"><span><i className={onTargetNetwork ? "live-dot" : ""} /> {onTargetNetwork ? "CONNECTED" : "AWAITING NETWORK"}</span><a href="https://docs.ammora.org/" target="_blank" rel="noreferrer">Ammora docs ↗</a></div>
       </section>
-      <footer><span>AMOR LAUNCHPAD</span><span>GIWA Sepolia · Read-only preview · <a href="https://docs.ammora.org/" target="_blank" rel="noreferrer">Ammora docs ↗</a></span></footer>
+      <footer><span>AMOR LAUNCHPAD</span><span>GIWA Sepolia · Token launch enabled · <a href="https://docs.ammora.org/" target="_blank" rel="noreferrer">Ammora docs ↗</a></span></footer>
     </main>
   );
 }
