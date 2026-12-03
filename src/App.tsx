@@ -195,10 +195,14 @@ export default function App() {
   }
 
   async function switchNetwork() {
-    if (!window.ethereum) return;
-    setBusy(true);
+    const provider = getInjectedWallet();
+    if (!provider) {
+      setNotice("Wallet provider not detected. Open this site in your wallet app's built-in browser.");
+      return;
+    }
+    setWalletConnecting(true);
     try {
-      await window.ethereum.request({
+      await provider.request({
         method: "wallet_addEthereumChain",
         params: [{
           chainId: "0x164ce",
@@ -208,13 +212,13 @@ export default function App() {
           blockExplorerUrls: ["https://sepolia-explorer.giwa.io"],
         }],
       });
-      const chainHex = await window.ethereum.request({ method: "eth_chainId" }) as string;
+      const chainHex = await provider.request({ method: "eth_chainId" }) as string;
       setWallet((current) => current ? { ...current, chainId: Number.parseInt(chainHex, 16) } : current);
       setNotice("GIWA Sepolia selected. Review each transaction in your wallet before confirming.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not switch network.");
     } finally {
-      setBusy(false);
+      setWalletConnecting(false);
     }
   }
 
@@ -550,8 +554,8 @@ export default function App() {
         </a>
         <div className="top-actions">
           <span className="network-pill"><i /> GIWA Sepolia</span>
-          <button className="wallet-button" onClick={connectWallet} disabled={busy}>
-            {busy ? "Please wait…" : wallet ? shortAddress(wallet.address) : "Connect wallet"}
+          <button type="button" className="wallet-button" onClick={() => void connectWallet()} disabled={walletConnecting}>
+            {walletConnecting ? "Connecting…" : wallet ? shortAddress(wallet.address) : "Connect wallet"}
           </button>
         </div>
       </header>
@@ -561,7 +565,7 @@ export default function App() {
         <h1>Ideas deserve<br /><em>a launch.</em></h1>
         <p className="hero-copy">Explore Ammora launch configurations and create tokens on GIWA Sepolia. A connected wallet is required to submit a launch transaction.</p>
         <div className="hero-actions">
-          <button className="primary-button" onClick={() => void (wallet ? switchNetwork() : connectWallet())}>
+          <button type="button" className="primary-button" onClick={() => void (wallet ? switchNetwork() : connectWallet())}>
             {wallet ? (onTargetNetwork ? "Network connected" : "Switch to GIWA Sepolia") : "Connect wallet"} <span>↗</span>
           </button>
           <a className="text-link" href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">Explore GIWA <span>↗</span></a>
