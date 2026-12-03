@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAppKit, useAppKitAccount, useAppKitNetwork, useAppKitProvider } from "@reown/appkit/react";
 import { createWalletClient, custom, defineChain, erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
 import {
   AmmoraSwapClient,
@@ -76,6 +77,11 @@ const isInvalidLaunchConfig = (entry: AmmoraConfigSnapshot) => {
 };
 
 export default function App() {
+  const { open } = useAppKit();
+  const { address: appKitAddress, isConnected: appKitConnected } = useAppKitAccount();
+  const { chainId: appKitChainId } = useAppKitNetwork();
+  const { walletProvider } = useAppKitProvider("eip155");
+  const [appKitProvider, setAppKitProvider] = useState<EthereumProvider | undefined>(undefined);
   const [wallet, setWallet] = useState<WalletState>(null);
   const [busy, setBusy] = useState(false);
   const [walletConnecting, setWalletConnecting] = useState(false);
@@ -172,10 +178,9 @@ export default function App() {
   }
 
   function getInjectedWallet(): EthereumProvider | undefined {
-    // Collect standard EIP-1193 injection plus wallet-specific injection points.
-    // Some browsers expose several wallets through ethereum.providers.
     const injected = window.ethereum;
     const candidates = [
+      appKitProvider,
       ...(injected?.providers ?? []),
       window.okxwallet,
       window.coinbaseWallet,
@@ -186,45 +191,17 @@ export default function App() {
       window.phantom?.ethereum,
       injected,
     ].filter((provider): provider is EthereumProvider => Boolean(provider && typeof provider.request === "function"));
-    const unique = candidates.filter((provider, index) => candidates.indexOf(provider) === index);
-    if (!unique.length) return undefined;
-    // Prefer a specifically injected provider when present; otherwise use the first
-    // valid EIP-1193 provider instead of assuming that MetaMask owns the connection.
-    return unique.find((provider) => provider.isOKXWallet)
-      ?? unique.find((provider) => provider.isCoinbaseWallet)
-      ?? unique.find((provider) => provider.isRabby)
-      ?? unique.find((provider) => provider.isTrust)
-      ?? unique.find((provider) => provider.isMetaMask)
-      ?? unique[0];
+    return candidates.find((provider) => provider.isOKXWallet)
+      ?? candidates.find((provider) => provider.isCoinbaseWallet)
+      ?? candidates.find((provider) => provider.isRabby)
+      ?? candidates.find((provider) => provider.isTrust)
+      ?? candidates.find((provider) => provider.isMetaMask)
+      ?? candidates[0];
   }
 
-  async function connectWallet() {
-    const provider = getInjectedWallet();
-    if (!provider) {
-      setNotice("Wallet provider not detected. Open Amor Launchpad inside MetaMask/Coinbase Wallet's in-app browser, or enable the wallet extension and reload the page.");
-      return;
-    }
-    setWalletConnecting(true);
-    try {
-      const accounts = await provider.request({ method: "eth_requestAccounts" }) as string[];
-      if (!Array.isArray(accounts) || !accounts[0] || !/^0x[a-fA-F0-9]{40}$/.test(accounts[0])) {
-        throw new Error("Wallet returned no valid account. Unlock the wallet and approve the connection request.");
-      }
-      const chainHex = await provider.request({ method: "eth_chainId" }) as string;
-      const chainId = Number.parseInt(chainHex, 16);
-      if (!Number.isFinite(chainId)) throw new Error("Wallet returned an invalid network ID.");
-      setWallet({ address: accounts[0], chainId });
-      setNotice(chainId === GIWA_SEPOLIA_CHAIN_ID
-        ? "Wallet connected to GIWA Sepolia."
-        : `Wallet connected on chain ${chainId}. Select Switch to GIWA Sepolia before any testnet transaction.`);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setNotice(message.includes("4001") || message.toLowerCase().includes("rejected")
-        ? "Connection request was rejected in the wallet. Reopen the wallet and approve the connection."
-        : `Wallet connection failed: ${message}`);
-    } finally {
-      setWalletConnecting(false);
-    }
+  function connectWallet() {
+    setNotice("Opening wallet selector. Choose an injected wallet or connect with WalletConnect.");
+    void open({ view: "Connect" });
   }
 
   async function switchNetwork() {
@@ -543,6 +520,21 @@ export default function App() {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    setAppKitProvider(walletProvider as EthereumProvider | undefined);
+  }, [walletProvider]);
+
+  useEffect(() => {
+    if (appKitConnected && appKitAddress && typeof appKitChainId === "number") {
+      setWallet({ address: appKitAddress, chainId: appKitChainId });
+      setNotice(appKitChainId === GIWA_SEPOLIA_CHAIN_ID
+        ? "Wallet connected to GIWA Sepolia."
+        : `Wallet connected on chain ${appKitChainId}. Switch to GIWA Sepolia before testnet transactions.`);
+    } else {
+      setWallet(null);
+    }
+  }, [appKitConnected, appKitAddress, appKitChainId]);
 
   useEffect(() => {
     const provider = getInjectedWallet();
