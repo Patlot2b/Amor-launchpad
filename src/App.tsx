@@ -89,7 +89,6 @@ export default function App() {
     try {
       const result = await readRecentConfigs(10);
       setConfigs(result.configs);
-      const firstEnabled = result.configs.find((entry) => entry.enabled);
       setSelectedConfigId((current) => current && result.configs.some((entry) => entry.configId.toString() === current && entry.enabled) ? current : "");
       setBlockNumber(result.blockNumber.toString());
       setNextConfigId(result.nextConfigId.toString());
@@ -481,7 +480,7 @@ export default function App() {
 
       <section className="workspace">
         <div className="section-heading">
-          <div><div className="eyebrow">AMMORA ON-CHAIN DATA</div><h2>Launch <em>configurations.</em></h2></div>
+          <div><div className="eyebrow">AMOR LAUNCHPAD · GIWA SEPOLIA</div><h2>Your launch <em>workspace.</em></h2></div>
           <button className="wallet-button" onClick={() => void loadConfigs()} disabled={busy}>{busy ? "Reading…" : "Refresh data ↻"}</button>
         </div>
         <div className="status-panel">
@@ -489,27 +488,6 @@ export default function App() {
             <p>{configError || (blockNumber ? `Snapshot block ${blockNumber} · Next Config ID ${nextConfigId} · Latest ${configs.length} entries` : "Reading the GIWA Sepolia registry at a fixed block.")}</p></div>
           <div className="status-meta"><span><i className={configError ? "" : "live-dot"} /> {configError ? "READ ERROR" : "RPC CONNECTED"}</span><a href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">GIWA Explorer ↗</a></div>
         </div>
-        {configs.length > 0 && <div className="config-list">{configs.map((entry) => (
-          <article className="config-row" key={entry.configId.toString()}>
-            <div className="config-main">
-              <span className="config-id">CONFIG #{entry.configId.toString()}</span>
-              <strong>{isInvalidLaunchConfig(entry) ? "Invalid Config economics or curve" : entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
-              <span className="config-hash">{shortHash(entry.configHash)}</span>
-              <span className="config-review">LAUNCH READINESS: {entry.enabled && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase() ? "REVIEW ACKNOWLEDGED IN THIS SESSION" : "REVIEW REQUIRED"}</span>
-            </div>
-            <div className="config-details">
-              <span>Owner <b>{shortAddress(entry.identity.owner)}</b></span>
-              <span>Fee recipient <b>{shortAddress(entry.identity.feeClaimer)}</b></span>
-              <span>Token decimals <b>{entry.config.tokenDecimals}</b></span>
-              <span>Base threshold <b>{displayAmount(entry.config.migrationBaseThreshold)}</b></span>
-              <span>Quote threshold <b>{displayAmount(entry.config.migrationQuoteThreshold)}</b></span>
-              <span>Total supply <b>{displayAmount(entry.config.totalSupply)}</b></span>
-              <span>Graduation mode <b>{entry.config.migrationMode === 0 ? "Concentrated" : String(entry.config.migrationMode)}</b></span>
-            </div>
-            <p className="config-caution">On-chain values only. This check does not qualify a Config for a new launch.</p>
-            <a href={`https://sepolia-explorer.giwa.io/address/${entry.identity.owner}`} target="_blank" rel="noreferrer">View owner ↗</a>
-          </article>
-        ))}</div>}
         <div className="feature-grid">
           <article className="feature-card launch-card"><div className="card-top"><span className="card-icon">✳</span><span className="card-index">01 / CREATE</span></div><h3>Launch a token</h3><p>Create a new token and its pre-graduation ALC curve using an enabled on-chain Config. The connected wallet will pay the configured creation fee and network gas.</p>
             <div className="launch-fields">
