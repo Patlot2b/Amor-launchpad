@@ -214,11 +214,18 @@ export default function App() {
         to: contracts.factory,
         ...transaction,
       };
+      setNotice("Checking the launch transaction against GIWA Sepolia before opening your wallet…");
+      // Estimate first so contract reverts or invalid calldata are caught before
+      // asking the user to approve a transaction in their wallet.
+      await ammoraPublicClient.estimateGas(request as never);
       const hash = await walletClient.sendTransaction(request as never);
       setLaunchHash(hash);
       setNotice("Transaction submitted. Waiting for the GIWA Sepolia receipt…");
 
       const receipt = await ammoraPublicClient.waitForTransactionReceipt({ hash });
+      if (receipt.status !== "success") {
+        throw new Error("The launch transaction reverted. Review the receipt in GIWA Explorer; no token was created.");
+      }
       const created = parseAmmoraV4LaunchCreatedReceipt(receipt as never, contracts.factory);
       if (created.configId !== configId || created.configHash !== config.configHash) {
         throw new Error("Receipt Config does not match the selected Config. Check the transaction in the explorer.");
