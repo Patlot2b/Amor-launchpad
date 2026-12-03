@@ -45,7 +45,7 @@ export async function readRecentConfigs(limit = 10): Promise<{
   const blockNumber = await ammoraPublicClient.getBlockNumber();
   const registry = AMMORA_DEPLOYMENT.contracts.launch.configRegistry;
   const nextConfigId = await getAmmoraV4NextConfigId(
-    ammoraPublicClient,
+    ammoraPublicClient as never,
     registry,
     blockNumber,
   );
@@ -55,7 +55,7 @@ export async function readRecentConfigs(limit = 10): Promise<{
 
   for (let id = firstId; id <= lastId; id += 1n) {
     configs.push(await getAmmoraV4ConfigAtBlock(
-      ammoraPublicClient,
+      ammoraPublicClient as never,
       registry,
       id,
       blockNumber,
