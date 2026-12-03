@@ -34,11 +34,26 @@ type EthereumProvider = {
   removeListener?: (event: string, listener: (...args: unknown[]) => void) => void;
   isMetaMask?: boolean;
   isCoinbaseWallet?: boolean;
+  isOKXWallet?: boolean;
+  isRabby?: boolean;
+  isTrust?: boolean;
+  isBitKeep?: boolean;
+  isBinance?: boolean;
+  isPhantom?: boolean;
   providers?: EthereumProvider[];
 };
 
 declare global {
-  interface Window { ethereum?: EthereumProvider }
+  interface Window {
+    ethereum?: EthereumProvider;
+    okxwallet?: EthereumProvider;
+    coinbaseWallet?: EthereumProvider;
+    rabby?: EthereumProvider;
+    trustwallet?: EthereumProvider;
+    bitkeep?: { ethereum?: EthereumProvider };
+    BinanceChain?: EthereumProvider;
+    phantom?: { ethereum?: EthereumProvider };
+  }
 }
 
 type WalletState = { address: string; chainId: number } | null;
@@ -157,12 +172,30 @@ export default function App() {
   }
 
   function getInjectedWallet(): EthereumProvider | undefined {
+    // Collect standard EIP-1193 injection plus wallet-specific injection points.
+    // Some browsers expose several wallets through ethereum.providers.
     const injected = window.ethereum;
-    if (!injected) return undefined;
-    // Multiple extensions may inject a provider. Prefer a MetaMask provider when available.
-    return injected.providers?.find((provider) => provider.isMetaMask)
-      ?? injected.providers?.[0]
-      ?? injected;
+    const candidates = [
+      ...(injected?.providers ?? []),
+      window.okxwallet,
+      window.coinbaseWallet,
+      window.rabby,
+      window.trustwallet,
+      window.bitkeep?.ethereum,
+      window.BinanceChain,
+      window.phantom?.ethereum,
+      injected,
+    ].filter((provider): provider is EthereumProvider => Boolean(provider && typeof provider.request === "function"));
+    const unique = candidates.filter((provider, index) => candidates.indexOf(provider) === index);
+    if (!unique.length) return undefined;
+    // Prefer a specifically injected provider when present; otherwise use the first
+    // valid EIP-1193 provider instead of assuming that MetaMask owns the connection.
+    return unique.find((provider) => provider.isOKXWallet)
+      ?? unique.find((provider) => provider.isCoinbaseWallet)
+      ?? unique.find((provider) => provider.isRabby)
+      ?? unique.find((provider) => provider.isTrust)
+      ?? unique.find((provider) => provider.isMetaMask)
+      ?? unique[0];
   }
 
   async function connectWallet() {
@@ -223,7 +256,7 @@ export default function App() {
   }
 
   async function launchToken() {
-    if (!wallet || !window.ethereum) {
+    if (!wallet || !getInjectedWallet()) {
       setNotice("Connect a wallet before creating a token.");
       return;
     }
@@ -303,7 +336,7 @@ export default function App() {
       const walletClient = createWalletClient({
         account: wallet.address as `0x${string}`,
         chain: giwaSepolia,
-        transport: custom(window.ethereum as never),
+        transport: custom(getInjectedWallet() as never),
       });
       const request = {
         account: wallet.address as `0x${string}`,
@@ -340,13 +373,13 @@ export default function App() {
   }
 
   function walletClientForConnectedAccount() {
-    if (!wallet || !window.ethereum || wallet.chainId !== GIWA_SEPOLIA_CHAIN_ID) {
+    if (!wallet || !getInjectedWallet() || wallet.chainId !== GIWA_SEPOLIA_CHAIN_ID) {
       throw new Error("Connect a wallet on GIWA Sepolia first.");
     }
     return createWalletClient({
       account: wallet.address as `0x${string}`,
       chain: giwaSepolia,
-      transport: custom(window.ethereum as never),
+      transport: custom(getInjectedWallet() as never),
     });
   }
 
