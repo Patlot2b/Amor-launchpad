@@ -127,6 +127,16 @@ export default function App() {
       setNotice("Choose an enabled on-chain Config.");
       return;
     }
+    if (
+      selected.config.tokenDecimals < 6 ||
+      selected.config.tokenDecimals > 9 ||
+      selected.config.totalSupply <= 0n ||
+      selected.config.migrationBaseThreshold <= 0n ||
+      selected.config.migrationQuoteThreshold <= 0n
+    ) {
+      setNotice("This Config has incomplete or unsupported launch economics. Choose another Config; no transaction was sent.");
+      return;
+    }
     if (!tokenName.trim() || !/^[A-Za-z0-9]{2,12}$/.test(tokenSymbol.trim())) {
       setNotice("Enter a token name and a symbol of 2–12 letters or numbers.");
       return;
@@ -158,6 +168,15 @@ export default function App() {
         snapshotBlock,
       );
       if (!config.enabled) throw new Error("The selected Config is no longer enabled.");
+      if (
+        config.config.tokenDecimals < 6 ||
+        config.config.tokenDecimals > 9 ||
+        config.config.totalSupply <= 0n ||
+        config.config.migrationBaseThreshold <= 0n ||
+        config.config.migrationQuoteThreshold <= 0n
+      ) {
+        throw new Error("The selected Config has incomplete or unsupported launch economics.");
+      }
       const transaction = buildCreateAmmoraV4Launch({
         name: tokenName.trim(),
         symbol: tokenSymbol.trim(),
@@ -176,12 +195,6 @@ export default function App() {
         to: contracts.factory,
         ...transaction,
       };
-      await ammoraPublicClient.simulateContract({
-        address: contracts.factory,
-        abi: [{ type: "function", name: "createLaunch", stateMutability: "payable", inputs: [], outputs: [] }],
-        functionName: "createLaunch",
-        account: wallet.address as `0x${string}`,
-      } as never).catch(() => undefined);
       const hash = await walletClient.sendTransaction(request as never);
       setLaunchHash(hash);
       setNotice("Transaction submitted. Waiting for the GIWA Sepolia receipt…");
@@ -258,7 +271,7 @@ export default function App() {
         <div className="status-panel">
           <div><div className="eyebrow">ON-CHAIN CONFIG STATUS</div><h3>{configError ? "Could not load configurations" : configs.length ? "Connected to Ammora registry" : "Loading registry data"}</h3>
             <p>{configError || (blockNumber ? `Snapshot block ${blockNumber} · Next Config ID ${nextConfigId} · Latest ${configs.length} entries` : "Reading the GIWA Sepolia registry at a fixed block.")}</p></div>
-          <div className="status-meta"><span><i className={configError ? "" : "live-dot"} /> {configError ? "READ ERROR" : "READ ONLY"}</span><a href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">GIWA Explorer ↗</a></div>
+          <div className="status-meta"><span><i className={configError ? "" : "live-dot"} /> {configError ? "READ ERROR" : "RPC CONNECTED"}</span><a href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">GIWA Explorer ↗</a></div>
         </div>
         {configs.length > 0 && <div className="config-list">{configs.map((entry) => (
           <article className="config-row" key={entry.configId.toString()}>
@@ -307,7 +320,7 @@ export default function App() {
         <div><div className="eyebrow">WALLET STATUS</div><h3>{onTargetNetwork ? "GIWA Sepolia selected." : "Testnet data only."}</h3><p>{notice}</p></div>
         <div className="status-meta"><span><i className={onTargetNetwork ? "live-dot" : ""} /> {onTargetNetwork ? "CONNECTED" : "AWAITING NETWORK"}</span><a href="https://docs.ammora.org/" target="_blank" rel="noreferrer">Ammora docs ↗</a></div>
       </section>
-      <footer><span>AMOR LAUNCHPAD</span><span>GIWA Sepolia · Token launch enabled · <a href="https://docs.ammora.org/" target="_blank" rel="noreferrer">Ammora docs ↗</a></span></footer>
+      <footer><span>AMOR LAUNCHPAD</span><span>GIWA Sepolia · Token launch · <a href="https://docs.ammora.org/" target="_blank" rel="noreferrer">Ammora docs ↗</a></span></footer>
     </main>
   );
 }
