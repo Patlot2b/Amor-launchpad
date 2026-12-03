@@ -197,7 +197,7 @@ export default function App() {
         snapshotBlock,
       );
       if (!config.enabled) throw new Error("The selected Config is no longer enabled.");
-      if (isBlockedLaunchConfig(config)) {
+      if (isInvalidLaunchConfig(config)) {
         throw new Error("The selected Config failed Ammora's full Config and curve validation.");
       }
       if (config.configHash.toLowerCase() !== reviewedConfigHash.toLowerCase()) {
@@ -493,7 +493,7 @@ export default function App() {
           <article className="config-row" key={entry.configId.toString()}>
             <div className="config-main">
               <span className="config-id">CONFIG #{entry.configId.toString()}</span>
-              <strong>{isBlockedLaunchConfig(entry) ? "Invalid Config economics or curve" : entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
+              <strong>{isInvalidLaunchConfig(entry) ? "Invalid Config economics or curve" : entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
               <span className="config-hash">{shortHash(entry.configHash)}</span>
               <span className="config-review">LAUNCH READINESS: {entry.enabled && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase() ? "REVIEW ACKNOWLEDGED IN THIS SESSION" : "REVIEW REQUIRED"}</span>
             </div>
@@ -515,7 +515,7 @@ export default function App() {
             <div className="launch-fields">
               <label>Enabled Config<select value={selectedConfigId} onChange={(event) => setSelectedConfigId(event.target.value)} disabled={busy}>
                 <option value="">Choose a Config to review</option>
-                {configs.filter((entry) => entry.enabled && !isBlockedLaunchConfig(entry)).map((entry) => <option key={entry.configId.toString()} value={entry.configId.toString()}>Config #{entry.configId.toString()} · {entry.config.tokenDecimals} decimals</option>)}
+                {configs.filter((entry) => entry.enabled && !isInvalidLaunchConfig(entry)).map((entry) => <option key={entry.configId.toString()} value={entry.configId.toString()}>Config #{entry.configId.toString()} · {entry.config.tokenDecimals} decimals</option>)}
               </select></label>
               <small>Configured creation fee: {selectedConfigId && configs.find((entry) => entry.configId.toString() === selectedConfigId) ? formatEther(configs.find((entry) => entry.configId.toString() === selectedConfigId)!.config.poolCreationFee) + " ETH" : "Select an enabled Config."}</small>
               {selectedConfigId && (() => {
@@ -539,7 +539,7 @@ export default function App() {
               <label>Token name<input value={tokenName} onChange={(event) => setTokenName(event.target.value)} placeholder="Example Token" maxLength={64} disabled={busy} /></label>
               <label>Token symbol<input value={tokenSymbol} onChange={(event) => setTokenSymbol(event.target.value.toUpperCase())} placeholder="EXM" maxLength={12} disabled={busy} /></label>
               <label>Metadata URI<input value={metadataURI} onChange={(event) => setMetadataURI(event.target.value)} placeholder="ipfs://… or https://…" disabled={busy} /></label>
-              <button className="launch-action" onClick={() => void launchToken()} disabled={busy || !wallet || !onTargetNetwork || !selectedConfigId || !configs.some((entry) => entry.configId.toString() === selectedConfigId && entry.enabled && !isBlockedLaunchConfig(entry) && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase())}>{busy ? "Processing…" : "Review & launch in wallet"} <span>↗</span></button>
+              <button className="launch-action" onClick={() => void launchToken()} disabled={busy || !wallet || !onTargetNetwork || !selectedConfigId || !configs.some((entry) => entry.configId.toString() === selectedConfigId && entry.enabled && !isInvalidLaunchConfig(entry) && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase())}>{busy ? "Processing…" : "Review & launch in wallet"} <span>↗</span></button>
               {(!wallet || !onTargetNetwork) && <small>Connect wallet and select GIWA Sepolia to enable launch.</small>}
               {launchHash && <small>Transaction: <a href={`https://sepolia-explorer.giwa.io/tx/${launchHash}`} target="_blank" rel="noreferrer">{shortHash(launchHash)} ↗</a></small>}
               {createdToken && <small>Token: <a href={`https://sepolia-explorer.giwa.io/address/${createdToken}`} target="_blank" rel="noreferrer">{shortAddress(createdToken)} ↗</a></small>}
