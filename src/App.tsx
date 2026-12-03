@@ -8,6 +8,7 @@ import {
 } from "@ammora-protocol/sdk";
 import {
   AMMORA_DEPLOYMENT,
+  GIWA_SEPOLIA_CHAIN_ID,
   ammoraPublicClient,
   readRecentConfigs,
   type AmmoraConfigSnapshot,
