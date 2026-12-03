@@ -571,7 +571,7 @@ export default function App() {
               <div className="config-review-panel">
                 <strong>AMOR Config Preview · Read only</strong>
                 <small>Uses the selected on-chain template and Ammora's native curve helper. No wallet signature or transaction.</small>
-                <label>Sale supply ({{selectedConfigId && configs.find((entry) => entry.configId.toString() === selectedConfigId)?.config.tokenDecimals}})<input value={previewSaleSupply} onChange={(event) => { setPreviewSaleSupply(event.target.value); setConfigPreview(null); }} placeholder="100000000" disabled={busy} /></label>
+                <label>Sale supply ({selectedConfigId ? configs.find((entry) => entry.configId.toString() === selectedConfigId)?.config.tokenDecimals : "token"} decimals)<input value={previewSaleSupply} onChange={(event) => { setPreviewSaleSupply(event.target.value); setConfigPreview(null); }} placeholder="100000000" disabled={busy} /></label>
                 <label>Graduation quote threshold ({quote token})<input value={previewQuoteThreshold} onChange={(event) => { setPreviewQuoteThreshold(event.target.value); setConfigPreview(null); }} placeholder="6" disabled={busy} /></label>
                 <button className="launch-action" onClick={() => void previewConfig()} disabled={busy || !selectedConfigId}>Calculate native curve preview</button>
                 {previewError && <small className="config-warning">{previewError}</small>}
