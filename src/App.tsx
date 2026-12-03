@@ -89,7 +89,7 @@ export default function App() {
     try {
       const result = await readRecentConfigs(10);
       setConfigs(result.configs);
-      setSelectedConfigId((current) => current && result.configs.some((entry) => entry.configId.toString() === current && entry.enabled && !isInvalidLaunchConfig(entry) && entry.config.migrationBaseThreshold === 0n) ? current : "");
+      setSelectedConfigId((current) => current && result.configs.some((entry) => entry.configId.toString() === current && entry.enabled && !isInvalidLaunchConfig(entry)) ? current : "");
       setBlockNumber(result.blockNumber.toString());
       setNextConfigId(result.nextConfigId.toString());
     } catch (error) {
@@ -159,7 +159,7 @@ export default function App() {
       selected.config.tokenDecimals < 6 ||
       selected.config.tokenDecimals > 9 ||
       selected.config.totalSupply <= 0n ||
-      selected.config.migrationBaseThreshold !== 0n ||
+      selected.config.migrationBaseThreshold <= 0n ||
       selected.config.migrationQuoteThreshold <= 0n
     ) {
       setNotice("This Config has incomplete or invalid launch economics. Choose another Config; no transaction was sent.");
@@ -206,7 +206,7 @@ export default function App() {
         config.config.tokenDecimals < 6 ||
         config.config.tokenDecimals > 9 ||
         config.config.totalSupply <= 0n ||
-        config.config.migrationBaseThreshold !== 0n ||
+        config.config.migrationBaseThreshold <= 0n ||
         config.config.migrationQuoteThreshold <= 0n
       ) {
         throw new Error("The selected Config has incomplete or unsupported launch economics.");
@@ -493,10 +493,10 @@ export default function App() {
             <div className="launch-fields">
               <label>Enabled Config<select value={selectedConfigId} onChange={(event) => setSelectedConfigId(event.target.value)} disabled={busy}>
                 <option value="">Choose a Config to review</option>
-                {configs.filter((entry) => entry.enabled && !isInvalidLaunchConfig(entry) && entry.config.migrationBaseThreshold === 0n).map((entry) => <option key={entry.configId.toString()} value={entry.configId.toString()}>Config #{entry.configId.toString()} · {entry.config.tokenDecimals} decimals</option>)}
+                {configs.filter((entry) => entry.enabled && !isInvalidLaunchConfig(entry)).map((entry) => <option key={entry.configId.toString()} value={entry.configId.toString()}>Config #{entry.configId.toString()} · {entry.config.tokenDecimals} decimals</option>)}
               </select></label>
               <small>Configured creation fee: {selectedConfigId && configs.find((entry) => entry.configId.toString() === selectedConfigId) ? formatEther(configs.find((entry) => entry.configId.toString() === selectedConfigId)!.config.poolCreationFee) + " ETH" : "Select an enabled Config."}</small>
-              {configs.filter((entry) => entry.enabled && !isInvalidLaunchConfig(entry) && entry.config.migrationBaseThreshold === 0n).length === 0 && <small className="config-warning">No independently eligible Config is available in the current registry snapshot. Existing non-zero base-threshold examples are blocked; a zero threshold is necessary but not sufficient for graduation readiness.</small>}
+              {configs.filter((entry) => entry.enabled && !isInvalidLaunchConfig(entry)).length === 0 && <small className="config-warning">No independently eligible Config is available in the current registry snapshot. Existing non-zero base-threshold examples are blocked; a zero threshold is necessary but not sufficient for graduation readiness.</small>}
               {selectedConfigId && (() => {
                 const entry = configs.find((item) => item.configId.toString() === selectedConfigId);
                 if (!entry) return null;
@@ -518,7 +518,7 @@ export default function App() {
               <label>Token name<input value={tokenName} onChange={(event) => setTokenName(event.target.value)} placeholder="Example Token" maxLength={64} disabled={busy} /></label>
               <label>Token symbol<input value={tokenSymbol} onChange={(event) => setTokenSymbol(event.target.value.toUpperCase())} placeholder="EXM" maxLength={12} disabled={busy} /></label>
               <label>Metadata URI<input value={metadataURI} onChange={(event) => setMetadataURI(event.target.value)} placeholder="ipfs://… or https://…" disabled={busy} /></label>
-              <button className="launch-action" onClick={() => void launchToken()} disabled={busy || !wallet || !onTargetNetwork || !selectedConfigId || !configs.some((entry) => entry.configId.toString() === selectedConfigId && entry.enabled && !isInvalidLaunchConfig(entry) && entry.config.migrationBaseThreshold === 0n && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase())}>{busy ? "Processing…" : "Review & launch in wallet"} <span>↗</span></button>
+              <button className="launch-action" onClick={() => void launchToken()} disabled={busy || !wallet || !onTargetNetwork || !selectedConfigId || !configs.some((entry) => entry.configId.toString() === selectedConfigId && entry.enabled && !isInvalidLaunchConfig(entry) && reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase())}>{busy ? "Processing…" : "Review & launch in wallet"} <span>↗</span></button>
               {(!wallet || !onTargetNetwork) && <small>Connect wallet and select GIWA Sepolia to enable launch.</small>}
               {launchHash && <small>Transaction: <a href={`https://sepolia-explorer.giwa.io/tx/${launchHash}`} target="_blank" rel="noreferrer">{shortHash(launchHash)} ↗</a></small>}
               {createdToken && <small>Token: <a href={`https://sepolia-explorer.giwa.io/address/${createdToken}`} target="_blank" rel="noreferrer">{shortAddress(createdToken)} ↗</a></small>}
