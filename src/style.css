@@ -62,3 +62,9 @@ footer a{color:#c5d987}
 .launch-action:disabled{opacity:.45;cursor:not-allowed}
 .launch-fields small{font-size:10px;color:#9c9f91;line-height:1.5;overflow-wrap:anywhere}
 .launch-fields small a{color:#d7f277}
+
+.config-review-panel{display:flex;flex-direction:column;gap:7px;padding:12px;border:1px solid #44483a;border-radius:8px;background:#151711;overflow-wrap:anywhere}
+.config-review-panel strong{font-size:11px;color:#e6e9d9}
+.config-review-panel small{font-size:10px;line-height:1.5;color:#aeb29f}
+.config-review-panel .review-check{display:flex;flex-direction:row;align-items:flex-start;gap:8px;margin-top:5px;color:#d9e8a1;line-height:1.5}
+.config-review-panel .review-check input{width:auto;min-width:16px;margin-top:2px;accent-color:#d7f277}
