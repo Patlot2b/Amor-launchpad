@@ -24,6 +24,7 @@ declare global {
 type WalletState = { address: string; chainId: number } | null;
 const shortAddress = (value: string) => `${value.slice(0, 6)}…${value.slice(-4)}`;
 const shortHash = (value: string) => `${value.slice(0, 10)}…${value.slice(-8)}`;
+const displayAmount = (value: bigint | number | string) => String(value);
 
 export default function App() {
   const [wallet, setWallet] = useState<WalletState>(null);
@@ -155,12 +156,18 @@ export default function App() {
               <span className="config-id">CONFIG #{entry.configId.toString()}</span>
               <strong>{entry.enabled ? "Enabled on-chain" : "Disabled on-chain"}</strong>
               <span className="config-hash">{shortHash(entry.configHash)}</span>
+              <span className="config-review">BASE THRESHOLD CHECK: {BigInt(entry.config.migrationBaseThreshold) === 0n ? "ZERO — REVIEW STILL REQUIRED" : "NON-ZERO — DO NOT USE"}</span>
             </div>
             <div className="config-details">
               <span>Owner <b>{shortAddress(entry.identity.owner)}</b></span>
               <span>Fee recipient <b>{shortAddress(entry.identity.feeClaimer)}</b></span>
               <span>Token decimals <b>{entry.config.tokenDecimals}</b></span>
+              <span>Base threshold <b>{displayAmount(entry.config.migrationBaseThreshold)}</b></span>
+              <span>Quote threshold <b>{displayAmount(entry.config.migrationQuoteThreshold)}</b></span>
+              <span>Total supply <b>{displayAmount(entry.config.totalSupply)}</b></span>
+              <span>Graduation mode <b>{entry.config.migrationMode === 0 ? "Concentrated" : String(entry.config.migrationMode)}</b></span>
             </div>
+            <p className="config-caution">On-chain values only. This check does not qualify a Config for a new launch.</p>
             <a href={`https://sepolia-explorer.giwa.io/address/${entry.identity.owner}`} target="_blank" rel="noreferrer">View owner ↗</a>
           </article>
         ))}</div>}
