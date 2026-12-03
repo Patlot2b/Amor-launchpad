@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAppKit, useAppKitAccount, useAppKitNetwork, useAppKitProvider } from "@reown/appkit/react";
 import { createWalletClient, custom, erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
-import { giwaSepolia } from "./wallet";
+import { giwaSepolia, reownProjectId } from "./wallet";
 import {
   AmmoraSwapClient,
   DammV2Client,
@@ -194,6 +194,30 @@ export default function App() {
   }
 
   function connectWallet() {
+    if (!reownProjectId) {
+      const provider = getInjectedWallet();
+      if (!provider) {
+        setNotice("WalletConnect setup is incomplete. Add VITE_REOWN_PROJECT_ID in Vercel, or open this page in a browser that injects an EIP-1193 wallet.");
+        return;
+      }
+      setWalletConnecting(true);
+      void provider.request({ method: "eth_requestAccounts" })
+        .then(async (result) => {
+          const accounts = result as string[];
+          if (!accounts?.[0] || !/^0x[a-fA-F0-9]{40}$/.test(accounts[0])) {
+            throw new Error("Wallet returned no valid account.");
+          }
+          const chainHex = await provider.request({ method: "eth_chainId" }) as string;
+          const chainId = Number.parseInt(chainHex, 16);
+          setWallet({ address: accounts[0], chainId });
+          setNotice(chainId === GIWA_SEPOLIA_CHAIN_ID
+            ? "Injected wallet connected to GIWA Sepolia. Add the Reown Project ID to enable WalletConnect."
+            : `Wallet connected on chain ${chainId}. Switch to GIWA Sepolia before testnet transactions.`);
+        })
+        .catch((error) => setNotice(error instanceof Error ? error.message : "Injected wallet connection failed."))
+        .finally(() => setWalletConnecting(false));
+      return;
+    }
     setNotice("Opening wallet selector. Choose an injected wallet or connect with WalletConnect.");
     void open({ view: "Connect" });
   }
