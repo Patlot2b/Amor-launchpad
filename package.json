@@ -25,7 +25,5 @@
     "typescript": "5.7.3",
     "vite": "5.4.14"
   },
-  "overrides": {
-    "viem": "2.38.2"
-  }
+  "packageManager": "pnpm@10.28.0"
 }
