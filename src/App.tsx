@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { createWalletClient, custom, defineChain, erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
+import { useAppKit, useAppKitAccount, useAppKitNetwork, useAppKitProvider } from "@reown/appkit/react";
+import { createWalletClient, custom, erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
+import { giwaSepolia, reownProjectId } from "./wallet";
 import {
   AmmoraSwapClient,
   DammV2Client,
@@ -10,6 +12,7 @@ import {
   parseAmmoraV4LaunchCreatedReceipt,
   verifyAmmoraV4CoreAtBlock,
 } from "@ammora-protocol/sdk";
+import { deriveConfigFromTemplate } from "./lib/configPreview";
 import {
   AMMORA_DEPLOYMENT,
   GIWA_SEPOLIA_CHAIN_ID,
@@ -18,23 +21,30 @@ import {
   type AmmoraConfigSnapshot,
 } from "./lib/ammora";
 
-const giwaSepolia = defineChain({
-  id: 91342,
-  name: "GIWA Sepolia",
-  nativeCurrency: { name: "Sepolia Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: { default: { http: ["https://sepolia-rpc.giwa.io"] } },
-  blockExplorers: { default: { name: "GIWA Explorer", url: "https://sepolia-explorer.giwa.io" } },
-  testnet: true,
-});
-
 type EthereumProvider = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
   on?: (event: string, listener: (...args: unknown[]) => void) => void;
   removeListener?: (event: string, listener: (...args: unknown[]) => void) => void;
+  isMetaMask?: boolean;
+  isCoinbaseWallet?: boolean;
+  isOKXWallet?: boolean;
+  isRabby?: boolean;
+  isTrust?: boolean;
+  isBitKeep?: boolean;
+  isBinance?: boolean;
+  isPhantom?: boolean;
+  providers?: EthereumProvider[];
 };
 
-declare global {
-  interface Window { ethereum?: EthereumProvider }
+type WalletWindow = Window & {
+  ethereum?: EthereumProvider;
+  okxwallet?: EthereumProvider;
+  coinbaseWallet?: EthereumProvider;
+  rabby?: EthereumProvider;
+  trustwallet?: EthereumProvider;
+  bitkeep?: { ethereum?: EthereumProvider };
+  BinanceChain?: EthereumProvider;
+  phantom?: { ethereum?: EthereumProvider };
 }
 
 type WalletState = { address: string; chainId: number } | null;
@@ -57,8 +67,15 @@ const isInvalidLaunchConfig = (entry: AmmoraConfigSnapshot) => {
 };
 
 export default function App() {
+  const { open } = useAppKit();
+  const { address: appKitAddress, isConnected: appKitConnected } = useAppKitAccount();
+  const { chainId: appKitChainId } = useAppKitNetwork();
+  const { walletProvider } = useAppKitProvider("eip155");
+  const [appKitProvider, setAppKitProvider] = useState<EthereumProvider | undefined>(undefined);
+  const [eip6963Providers, setEip6963Providers] = useState<EthereumProvider[]>([]);
   const [wallet, setWallet] = useState<WalletState>(null);
   const [busy, setBusy] = useState(false);
+  const [walletConnecting, setWalletConnecting] = useState(false);
   const [configs, setConfigs] = useState<AmmoraConfigSnapshot[]>([]);
   const [blockNumber, setBlockNumber] = useState("");
   const [nextConfigId, setNextConfigId] = useState("");
@@ -66,6 +83,10 @@ export default function App() {
   const [notice, setNotice] = useState("Connect a wallet to view the GIWA Sepolia workspace.");
   const [selectedConfigId, setSelectedConfigId] = useState("");
   const [reviewedConfigHash, setReviewedConfigHash] = useState("");
+  const [previewSaleSupply, setPreviewSaleSupply] = useState("100000000");
+  const [previewQuoteThreshold, setPreviewQuoteThreshold] = useState("6");
+  const [configPreview, setConfigPreview] = useState<any>(null);
+  const [previewError, setPreviewError] = useState("");
   const [tokenName, setTokenName] = useState("");
   const [tokenSymbol, setTokenSymbol] = useState("");
   const [metadataURI, setMetadataURI] = useState("");
@@ -99,29 +120,116 @@ export default function App() {
     }
   }
 
-  async function connectWallet() {
-    if (!window.ethereum) {
-      setNotice("No browser wallet detected. Open this site in a wallet-enabled browser.");
+  async function previewConfig() {
+    const template = configs.find((entry) => entry.configId.toString() === selectedConfigId);
+    if (!template || !template.enabled || isInvalidLaunchConfig(template)) {
+      setPreviewError("Select an enabled Config that passes Ammora SDK validation.");
+      setConfigPreview(null);
+      return;
+    }
+    if (!/^\\d+(\\.\\d+)?$/.test(previewSaleSupply) || !/^\\d+(\\.\\d+)?$/.test(previewQuoteThreshold)) {
+      setPreviewError("Enter positive decimal amounts for sale supply and WETH threshold.");
+      setConfigPreview(null);
       return;
     }
     setBusy(true);
+    setPreviewError("");
+    setConfigPreview(null);
     try {
-      const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[];
-      const chainHex = await window.ethereum.request({ method: "eth_chainId" }) as string;
-      setWallet(accounts[0] ? { address: accounts[0], chainId: Number.parseInt(chainHex, 16) } : null);
-      setNotice("Wallet connected. Transactions are available only on GIWA Sepolia and require your wallet confirmation.");
+      const quoteDecimals = await ammoraPublicClient.readContract({
+        address: template.config.quoteToken,
+        abi: erc20Abi,
+        functionName: "decimals",
+      });
+      const quoteSymbol = await ammoraPublicClient.readContract({
+        address: template.config.quoteToken,
+        abi: erc20Abi,
+        functionName: "symbol",
+      });
+      const saleSupplyRaw = parseUnits(previewSaleSupply, template.config.tokenDecimals);
+      const quoteThresholdRaw = parseUnits(previewQuoteThreshold, Number(quoteDecimals));
+      const result = deriveConfigFromTemplate(template, saleSupplyRaw, quoteThresholdRaw);
+      setConfigPreview({
+        ...result,
+        quoteDecimals: Number(quoteDecimals),
+        quoteSymbol,
+        saleSupply: previewSaleSupply,
+        quoteThreshold: previewQuoteThreshold,
+        templateId: template.configId.toString(),
+        templateHash: template.configHash,
+        tokenDecimals: template.config.tokenDecimals,
+        quoteToken: template.config.quoteToken,
+      });
+      setNotice("Read-only Config preview calculated and validated by Ammora SDK. No wallet request or transaction was made.");
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Wallet connection was cancelled.");
+      setPreviewError(error instanceof Error ? error.message : "Could not calculate the Config preview.");
     } finally {
       setBusy(false);
     }
   }
 
+  function getInjectedWallet(): EthereumProvider | undefined {
+    const walletWindow = window as WalletWindow;
+    const injected = walletWindow.ethereum;
+    const candidates = [
+      appKitProvider,
+      ...eip6963Providers,
+      ...(injected?.providers ?? []),
+      walletWindow.okxwallet,
+      walletWindow.coinbaseWallet,
+      walletWindow.rabby,
+      walletWindow.trustwallet,
+      walletWindow.bitkeep?.ethereum,
+      walletWindow.BinanceChain,
+      walletWindow.phantom?.ethereum,
+      injected,
+    ].filter((provider): provider is EthereumProvider => Boolean(provider && typeof provider.request === "function"));
+    return candidates.find((provider) => provider.isOKXWallet)
+      ?? candidates.find((provider) => provider.isCoinbaseWallet)
+      ?? candidates.find((provider) => provider.isRabby)
+      ?? candidates.find((provider) => provider.isTrust)
+      ?? candidates.find((provider) => provider.isMetaMask)
+      ?? candidates[0];
+  }
+
+  function connectWallet() {
+    if (!reownProjectId) {
+      const provider = getInjectedWallet();
+      if (!provider) {
+        setNotice("WalletConnect setup is incomplete. Add VITE_REOWN_PROJECT_ID in Vercel, or open this page in a browser that injects an EIP-1193 wallet.");
+        return;
+      }
+      setWalletConnecting(true);
+      void provider.request({ method: "eth_requestAccounts" })
+        .then(async (result) => {
+          const accounts = result as string[];
+          if (!accounts?.[0] || !/^0x[a-fA-F0-9]{40}$/.test(accounts[0])) {
+            throw new Error("Wallet returned no valid account.");
+          }
+          const chainHex = await provider.request({ method: "eth_chainId" }) as string;
+          const chainId = Number.parseInt(chainHex, 16);
+          setWallet({ address: accounts[0], chainId });
+          setNotice(chainId === GIWA_SEPOLIA_CHAIN_ID
+            ? "Injected wallet connected to GIWA Sepolia. Add the Reown Project ID to enable WalletConnect."
+            : `Wallet connected on chain ${chainId}. Switch to GIWA Sepolia before testnet transactions.`);
+        })
+        .catch((error) => setNotice(error instanceof Error ? error.message : "Injected wallet connection failed."))
+        .finally(() => setWalletConnecting(false));
+      return;
+    }
+    setNotice("Opening wallet selector. Choose an injected wallet or connect with WalletConnect.");
+    void open({ view: "Connect" });
+  }
+
   async function switchNetwork() {
-    if (!window.ethereum) return;
-    setBusy(true);
+    const provider = getInjectedWallet();
+    if (!provider) {
+      setNotice("Wallet provider not detected. Open this site in your wallet app's built-in browser.");
+      return;
+    }
+    setWalletConnecting(true);
     try {
-      await window.ethereum.request({
+      await provider.request({
         method: "wallet_addEthereumChain",
         params: [{
           chainId: "0x164ce",
@@ -131,18 +239,18 @@ export default function App() {
           blockExplorerUrls: ["https://sepolia-explorer.giwa.io"],
         }],
       });
-      const chainHex = await window.ethereum.request({ method: "eth_chainId" }) as string;
+      const chainHex = await provider.request({ method: "eth_chainId" }) as string;
       setWallet((current) => current ? { ...current, chainId: Number.parseInt(chainHex, 16) } : current);
       setNotice("GIWA Sepolia selected. Review each transaction in your wallet before confirming.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not switch network.");
     } finally {
-      setBusy(false);
+      setWalletConnecting(false);
     }
   }
 
   async function launchToken() {
-    if (!wallet || !window.ethereum) {
+    if (!wallet || !getInjectedWallet()) {
       setNotice("Connect a wallet before creating a token.");
       return;
     }
@@ -222,7 +330,7 @@ export default function App() {
       const walletClient = createWalletClient({
         account: wallet.address as `0x${string}`,
         chain: giwaSepolia,
-        transport: custom(window.ethereum as never),
+        transport: custom(getInjectedWallet() as never),
       });
       const request = {
         account: wallet.address as `0x${string}`,
@@ -259,13 +367,13 @@ export default function App() {
   }
 
   function walletClientForConnectedAccount() {
-    if (!wallet || !window.ethereum || wallet.chainId !== GIWA_SEPOLIA_CHAIN_ID) {
+    if (!wallet || !getInjectedWallet() || wallet.chainId !== GIWA_SEPOLIA_CHAIN_ID) {
       throw new Error("Connect a wallet on GIWA Sepolia first.");
     }
     return createWalletClient({
       account: wallet.address as `0x${string}`,
       chain: giwaSepolia,
-      transport: custom(window.ethereum as never),
+      transport: custom(getInjectedWallet() as never),
     });
   }
 
@@ -431,20 +539,63 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!window.ethereum) return;
+    setAppKitProvider(walletProvider as EthereumProvider | undefined);
+  }, [walletProvider]);
+
+  useEffect(() => {
+    const onAnnounce = (event: Event) => {
+      const detail = (event as CustomEvent<{ provider?: EthereumProvider }>).detail;
+      const provider = detail?.provider;
+      if (provider && typeof provider.request === "function") {
+        setEip6963Providers((current) => current.includes(provider) ? current : [...current, provider]);
+      }
+    };
+    window.addEventListener("eip6963:announceProvider", onAnnounce);
+    window.dispatchEvent(new Event("eip6963:requestProvider"));
+    return () => window.removeEventListener("eip6963:announceProvider", onAnnounce);
+  }, []);
+
+  useEffect(() => {
+    const chainId = Number(appKitChainId);
+    if (appKitConnected && appKitAddress && Number.isFinite(chainId)) {
+      setWallet({ address: appKitAddress, chainId });
+      setNotice(chainId === GIWA_SEPOLIA_CHAIN_ID
+        ? "Wallet connected to GIWA Sepolia."
+        : `Wallet connected on chain ${chainId}. Switch to GIWA Sepolia before testnet transactions.`);
+    } else {
+      setWallet(null);
+    }
+  }, [appKitConnected, appKitAddress, appKitChainId]);
+
+  useEffect(() => {
+    const provider = getInjectedWallet();
+    if (!provider) return;
     const updateAccounts = (...args: unknown[]) => {
       const accounts = args[0] as string[];
-      setWallet((current) => accounts?.[0] ? { address: accounts[0], chainId: current?.chainId ?? 0 } : null);
+      setWallet((current) => accounts?.[0]
+        ? { address: accounts[0], chainId: current?.chainId ?? 0 }
+        : null);
     };
     const updateChain = (...args: unknown[]) => {
       const chain = args[0] as string;
-      setWallet((current) => current ? { ...current, chainId: Number.parseInt(chain, 16) } : current);
+      const chainId = Number.parseInt(chain, 16);
+      setWallet((current) => current ? { ...current, chainId } : current);
     };
-    window.ethereum.on?.("accountsChanged", updateAccounts);
-    window.ethereum.on?.("chainChanged", updateChain);
+    // Restore an already-approved connection without opening a permission prompt.
+    void provider.request({ method: "eth_accounts" })
+      .then(async (accounts) => {
+        const list = accounts as string[];
+        if (list?.[0]) {
+          const chain = await provider.request({ method: "eth_chainId" }) as string;
+          setWallet({ address: list[0], chainId: Number.parseInt(chain, 16) });
+        }
+      })
+      .catch(() => undefined);
+    provider.on?.("accountsChanged", updateAccounts);
+    provider.on?.("chainChanged", updateChain);
     return () => {
-      window.ethereum?.removeListener?.("accountsChanged", updateAccounts);
-      window.ethereum?.removeListener?.("chainChanged", updateChain);
+      provider.removeListener?.("accountsChanged", updateAccounts);
+      provider.removeListener?.("chainChanged", updateChain);
     };
   }, []);
 
@@ -459,18 +610,19 @@ export default function App() {
         </a>
         <div className="top-actions">
           <span className="network-pill"><i /> GIWA Sepolia</span>
-          <button className="wallet-button" onClick={connectWallet} disabled={busy}>
-            {busy ? "Please wait…" : wallet ? shortAddress(wallet.address) : "Connect wallet"}
+          <button type="button" className="wallet-button" onClick={() => void connectWallet()} disabled={walletConnecting}>
+            {walletConnecting ? "Connecting…" : wallet ? shortAddress(wallet.address) : "Connect wallet"}
           </button>
         </div>
       </header>
+      <div className="wallet-feedback" role="status" aria-live="polite">{notice}</div>
 
       <section className="hero">
         <div className="eyebrow"><span className="eyebrow-line" /> TESTNET WORKSPACE</div>
         <h1>Ideas deserve<br /><em>a launch.</em></h1>
         <p className="hero-copy">Explore Ammora launch configurations and create tokens on GIWA Sepolia. A connected wallet is required to submit a launch transaction.</p>
         <div className="hero-actions">
-          <button className="primary-button" onClick={wallet ? switchNetwork : connectWallet}>
+          <button type="button" className="primary-button" onClick={() => void (wallet ? switchNetwork() : connectWallet())}>
             {wallet ? (onTargetNetwork ? "Network connected" : "Switch to GIWA Sepolia") : "Connect wallet"} <span>↗</span>
           </button>
           <a className="text-link" href="https://sepolia-explorer.giwa.io" target="_blank" rel="noreferrer">Explore GIWA <span>↗</span></a>
@@ -515,6 +667,28 @@ export default function App() {
                   <label className="review-check"><input type="checkbox" checked={reviewedConfigHash.toLowerCase() === entry.configHash.toLowerCase()} onChange={(event) => setReviewedConfigHash(event.target.checked ? entry.configHash : "")} disabled={busy || !entry.enabled} /> I reviewed this Config's immutable economics, recipients, vesting, LP allocation and graduation thresholds.</label>
                 </div>;
               })()}
+              <div className="config-review-panel">
+                <strong>AMOR Config Preview · Read only</strong>
+                <small>Uses the selected on-chain template and Ammora's native curve helper. No wallet signature or transaction.</small>
+                <label>Sale supply ({selectedConfigId ? configs.find((entry) => entry.configId.toString() === selectedConfigId)?.config.tokenDecimals : "token"} decimals)<input value={previewSaleSupply} onChange={(event) => { setPreviewSaleSupply(event.target.value); setConfigPreview(null); }} placeholder="100000000" disabled={busy} /></label>
+                <label>Graduation quote threshold (quote-token units)<input value={previewQuoteThreshold} onChange={(event) => { setPreviewQuoteThreshold(event.target.value); setConfigPreview(null); }} placeholder="6" disabled={busy} /></label>
+                <button className="launch-action" onClick={() => void previewConfig()} disabled={busy || !selectedConfigId}>Calculate native curve preview</button>
+                {previewError && <small className="config-warning">{previewError}</small>}
+                {configPreview && <div className="preview-results">
+                  <strong>SDK validation passed · Template #{configPreview.templateId}</strong>
+                  <small>Template hash: {configPreview.templateHash}</small>
+                  <small>Sale allocation: {formatUnits(configPreview.economics.saleAllocationRaw, configPreview.tokenDecimals)} AMOR</small>
+                  <small>Calculated migration base reserve: {formatUnits(configPreview.economics.grossMigrationBaseRaw, configPreview.tokenDecimals)} AMOR</small>
+                  <small>Calculated migration quote used: {formatUnits(configPreview.economics.grossMigrationQuoteRaw, configPreview.quoteDecimals)} {configPreview.quoteSymbol}</small>
+                  <small>Migration quote fee: {formatUnits(configPreview.economics.migrationQuoteFeeRaw, configPreview.quoteDecimals)} {configPreview.quoteSymbol}</small>
+                  <small>Quote surplus to protocol: {formatUnits(configPreview.economics.quoteSurplusToProtocolRaw, configPreview.quoteDecimals)} {configPreview.quoteSymbol}</small>
+                  <small>Template vesting reserve: {formatUnits(configPreview.economics.lockedBaseRaw, configPreview.tokenDecimals)} AMOR</small>
+                  <small>SDK-derived total supply: {formatUnits(configPreview.economics.totalSupplyRaw, configPreview.tokenDecimals)} AMOR</small>
+                  <small>Requested total supply: 1,000,000,000 AMOR · Difference: {formatUnits(configPreview.economics.totalSupplyRaw - parseUnits("1000000000", configPreview.tokenDecimals), configPreview.tokenDecimals)} AMOR</small>
+                  <small>Opening / graduation USD market caps are not validated: this preview uses the native curve and does not use a USD oracle.</small>
+                  <small>LP lock, team allocation, and the proposed 300M/500M buckets are inherited from template policy or require a separately reviewed allocation design; this helper does not guarantee those figures.</small>
+                </div>}
+              </div>
               <label>Token name<input value={tokenName} onChange={(event) => setTokenName(event.target.value)} placeholder="Example Token" maxLength={64} disabled={busy} /></label>
               <label>Token symbol<input value={tokenSymbol} onChange={(event) => setTokenSymbol(event.target.value.toUpperCase())} placeholder="EXM" maxLength={12} disabled={busy} /></label>
               <label>Metadata URI<input value={metadataURI} onChange={(event) => setMetadataURI(event.target.value)} placeholder="ipfs://… or https://…" disabled={busy} /></label>

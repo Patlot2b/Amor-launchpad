@@ -1,0 +1,4 @@
+packages: []
+
+catalog:
+  "@ammora-protocol/math": "0.3.0"
