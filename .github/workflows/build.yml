@@ -40,7 +40,7 @@ jobs:
           path: ammora-examples
       - name: Install official Ammora read-only examples
         working-directory: ammora-examples
-        run: pnpm install --ignore-scripts --no-frozen-lockfile --no-audit
+        run: pnpm install --ignore-scripts --no-frozen-lockfile
       - name: Verify GIWA Sepolia deployment and runtime pins
         working-directory: ammora-examples
         env:
