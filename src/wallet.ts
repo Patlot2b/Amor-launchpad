@@ -26,7 +26,7 @@ const networks = [giwaSepolia] as const;
 const appKitNetworks: [AppKitNetwork, ...AppKitNetwork[]] = [appKitGiwaSepolia];
 
 export const wagmiAdapter = new WagmiAdapter({
-  networks: [...networks],
+  networks: appKitNetworks,
   projectId: reownProjectId || "00000000000000000000000000000000",
 });
 
