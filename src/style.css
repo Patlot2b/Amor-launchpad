@@ -55,3 +55,122 @@ footer a{color:#c5d987}
 @media(min-width:761px) and (max-width:1000px){.hero-art{right:-80px;opacity:.5}.app-shell{padding:0 32px}}
 
 .wallet-feedback{margin:12px 0 0;padding:10px 14px;border:1px solid #383a31;border-radius:10px;background:#191b15;color:#c9cbbd;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+
+/* Form layout: keep labels and controls stacked, especially on narrow screens. */
+.launch-fields{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  gap:12px;
+  width:100%;
+  min-width:0;
+  margin-top:18px;
+}
+.launch-fields > label{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  gap:7px;
+  width:100%;
+  min-width:0;
+  color:#e7e8df;
+  font-size:12px;
+  line-height:1.45;
+}
+.launch-fields input,
+.launch-fields select,
+.launch-fields textarea{
+  display:block;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  min-height:44px;
+  margin:0;
+  padding:11px 12px;
+  border:1px solid #414438;
+  border-radius:8px;
+  outline:none;
+  background:#10120f;
+  color:#f4f1e9;
+  font:13px 'DM Sans',sans-serif;
+  color-scheme:dark;
+}
+.launch-fields input::placeholder{color:#85897b}
+.launch-fields input:focus,
+.launch-fields select:focus,
+.launch-fields textarea:focus{
+  border-color:#d7f277;
+  box-shadow:0 0 0 2px #d7f27722;
+}
+.launch-fields input:disabled,
+.launch-fields select:disabled{opacity:.65}
+.launch-fields small{
+  display:block;
+  max-width:100%;
+  color:#a5a99a;
+  font-size:11px;
+  line-height:1.55;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+}
+.launch-fields .config-review-panel,
+.launch-fields .preview-results{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  width:100%;
+  min-width:0;
+  padding:13px;
+  border:1px solid #373b2e;
+  border-radius:9px;
+  background:#12140f;
+}
+.launch-fields .config-review-panel strong,
+.launch-fields .preview-results strong{font-size:12px;line-height:1.5}
+.launch-fields .review-check{
+  display:flex;
+  flex-direction:row;
+  align-items:flex-start;
+  gap:9px;
+  font-size:11px;
+}
+.launch-fields .review-check input{
+  width:18px;
+  min-width:18px;
+  min-height:18px;
+  height:18px;
+  margin-top:1px;
+  padding:0;
+}
+.launch-fields .launch-action{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:100%;
+  max-width:100%;
+  min-height:46px;
+  margin:2px 0 0;
+  padding:12px 14px;
+  border:0;
+  border-radius:8px;
+  background:#d7f277;
+  color:#14160e;
+  font-size:12px;
+  font-weight:700;
+  line-height:1.4;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  cursor:pointer;
+}
+.launch-fields .launch-action:disabled{
+  opacity:.42;
+  cursor:not-allowed;
+}
+@media(max-width:760px){
+  .feature-card{padding:20px 17px;min-width:0}
+  .launch-fields{gap:13px}
+  .launch-fields > label{font-size:13px}
+  .launch-fields input,.launch-fields select{font-size:16px}
+  .launch-fields .config-review-panel,.launch-fields .preview-results{padding:11px}
+}
+
